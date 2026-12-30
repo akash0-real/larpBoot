@@ -13,6 +13,8 @@ pub struct Canvas {
     pub fb_len: usize,
     backbuffer: Vec<u32>,
     wallpaper_cache: Option<Vec<u32>>,
+    dirty_y0: usize,
+    dirty_y1: usize,
 }
 
 impl Canvas {
@@ -38,6 +40,16 @@ impl Canvas {
             fb_len,
             backbuffer: vec![0u32; stride * height],
             wallpaper_cache: None,
+            dirty_y0: 0,
+            dirty_y1: height,
+        }
+    }
+
+    #[inline]
+    fn mark_dirty_rows(&mut self, y0: usize, y1: usize) {
+        if y0 < y1 {
+            self.dirty_y0 = self.dirty_y0.min(y0);
+            self.dirty_y1 = self.dirty_y1.max(y1.min(self.height));
         }
     }
 
@@ -88,19 +100,25 @@ impl Canvas {
 
         let keep = 100u16.saturating_sub(dim_percent.min(90) as u16);
         let mut cache = vec![0u32; self.stride * self.height];
+        let x_step = (bmp_w << 16) / self.width.max(1);
+        let y_step = (bmp_h << 16) / self.height.max(1);
 
+        let mut src_y_fp = 0usize;
         for y in 0..self.height {
-            let src_y = (y * bmp_h) / self.height;
+            let src_y = src_y_fp >> 16;
+            src_y_fp += y_step;
             let bmp_row = if top_down { src_y } else { bmp_h - 1 - src_y };
             let row_base = data_offset + bmp_row * row_stride;
+            let dst_row = y * self.stride;
 
+            let mut src_x_fp = 0usize;
             for x in 0..self.width {
-                let src_x = (x * bmp_w) / self.width;
-                let px_off = row_base + src_x * bytes_per_px;
+                let px_off = row_base + (src_x_fp >> 16) * bytes_per_px;
+                src_x_fp += x_step;
                 let b = ((bytes[px_off] as u16 * keep) / 100) as u8;
                 let g = ((bytes[px_off + 1] as u16 * keep) / 100) as u8;
                 let r = ((bytes[px_off + 2] as u16 * keep) / 100) as u8;
-                cache[y * self.stride + x] = self.pack(Color::rgb(r, g, b));
+                cache[dst_row + x] = self.pack(Color::rgb(r, g, b));
             }
         }
 
@@ -115,25 +133,47 @@ impl Canvas {
     pub fn clear_background(&mut self, fallback: Color) {
         if let Some(ref cache) = self.wallpaper_cache {
             self.backbuffer.copy_from_slice(cache);
+            self.mark_dirty_rows(0, self.height);
         } else {
             self.clear(fallback);
         }
     }
 
+    pub fn restore_background_rows(&mut self, y: usize, h: usize, fallback: Color) {
+        let y_end = (y + h).min(self.height);
+        if y >= y_end {
+            return;
+        }
+        let start = y * self.stride;
+        let end = y_end * self.stride;
+        if let Some(ref cache) = self.wallpaper_cache {
+            self.backbuffer[start..end].copy_from_slice(&cache[start..end]);
+        } else {
+            let px = self.pack(fallback);
+            self.backbuffer[start..end].fill(px);
+        }
+        self.mark_dirty_rows(y, y_end);
+    }
+
     pub fn clear(&mut self, color: Color) {
         let px = self.pack(color);
         self.backbuffer.fill(px);
+        self.mark_dirty_rows(0, self.height);
     }
 
     pub fn fill_rect(&mut self, x: usize, y: usize, w: usize, h: usize, color: Color) {
         let px = self.pack(color);
         let x_end = (x + w).min(self.width);
         let y_end = (y + h).min(self.height);
+        if x >= x_end || y >= y_end {
+            return;
+        }
         for row in y..y_end {
             let start = row * self.stride + x;
             let end = row * self.stride + x_end;
             self.backbuffer[start..end].fill(px);
         }
+        self.mark_dirty_rows(y, y_end);
     }
 
     pub fn draw_rect(
@@ -222,28 +262,28 @@ impl Canvas {
     }
 
     pub fn draw_char(&mut self, x: usize, y: usize, ch: char, scale: usize, color: Color) {
+        let glyph_span = 8 * scale;
+        if x + glyph_span > self.width || y + glyph_span > self.height {
+            return;
+        }
         let glyph = BASIC_FONTS.get(ch).unwrap_or([0; 8]);
         let px = self.pack(color);
-        for (row_idx, byte) in glyph.iter().enumerate() {
+        for (row_idx, &byte) in glyph.iter().enumerate() {
+            if byte == 0 {
+                continue;
+            }
+            let gy = y + row_idx * scale;
             for col_idx in 0..8 {
                 if (byte >> col_idx) & 1 != 0 {
                     let gx = x + col_idx * scale;
-                    let gy = y + row_idx * scale;
                     for sy in 0..scale {
-                        let py = gy + sy;
-                        if py >= self.height {
-                            continue;
-                        }
-                        for sx in 0..scale {
-                            let px_x = gx + sx;
-                            if px_x < self.width {
-                                self.backbuffer[py * self.stride + px_x] = px;
-                            }
-                        }
+                        let base = (gy + sy) * self.stride + gx;
+                        self.backbuffer[base..base + scale].fill(px);
                     }
                 }
             }
         }
+        self.mark_dirty_rows(y, y + glyph_span);
     }
 
     pub fn draw_text(&mut self, x: usize, y: usize, text: &str, scale: usize, color: Color) {
@@ -271,12 +311,26 @@ impl Canvas {
         self.draw_text(x, y, text, scale, color);
     }
 
-    pub fn present(&self) {
-        let dst = self.fb_addr as *mut u32;
-        let count = self.backbuffer.len().min(self.fb_len / 4);
-        unsafe {
-            core::ptr::copy_nonoverlapping(self.backbuffer.as_ptr(), dst, count);
+    pub fn present(&mut self) {
+        if self.dirty_y0 >= self.dirty_y1 {
+            return;
         }
+        let max_pixels = self.fb_len / 4;
+        let start = (self.dirty_y0 * self.stride).min(max_pixels);
+        let end = (self.dirty_y1 * self.stride).min(max_pixels);
+        let count = end.saturating_sub(start);
+        if count > 0 {
+            let dst = self.fb_addr as *mut u32;
+            unsafe {
+                core::ptr::copy_nonoverlapping(
+                    self.backbuffer.as_ptr().add(start),
+                    dst.add(start),
+                    count,
+                );
+            }
+        }
+        self.dirty_y0 = self.height;
+        self.dirty_y1 = 0;
     }
 }
 

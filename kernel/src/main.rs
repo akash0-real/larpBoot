@@ -98,11 +98,18 @@ fn pack_color(fmt: PixelFormat, c: Color) -> u32 {
 
 fn clear_fb(fb: &FramebufferInfo, color: Color) {
     let px = pack_color(fb.pixel_format, color);
-    let ptr = fb.addr as *mut u32;
     let count = (fb.stride * fb.height).min(fb.len / 4);
-    for i in 0..count {
+    let px64 = (px as u64) | ((px as u64) << 32);
+    let ptr64 = fb.addr as *mut u64;
+    let pairs = count / 2;
+    for i in 0..pairs {
         unsafe {
-            ptr.add(i).write_volatile(px);
+            ptr64.add(i).write_volatile(px64);
+        }
+    }
+    if count & 1 != 0 {
+        unsafe {
+            (fb.addr as *mut u32).add(count - 1).write_volatile(px);
         }
     }
 }
@@ -126,30 +133,33 @@ fn fill_rect(fb: &FramebufferInfo, x: usize, y: usize, w: usize, h: usize, color
 }
 
 fn draw_text(fb: &FramebufferInfo, x: usize, y: usize, text: &str, scale: usize, color: Color) {
+    let glyph_span = 8 * scale;
+    if y + glyph_span > fb.height {
+        return;
+    }
     let px = pack_color(fb.pixel_format, color);
     let ptr = fb.addr as *mut u32;
     let max_pixels = fb.len / 4;
     let mut cx = x;
 
     for ch in text.chars() {
-        if cx + 8 * scale > fb.width {
+        if cx + glyph_span > fb.width {
             break;
         }
         let glyph = BASIC_FONTS.get(ch).unwrap_or([0; 8]);
-        for (row_idx, byte) in glyph.iter().enumerate() {
+        for (row_idx, &byte) in glyph.iter().enumerate() {
+            if byte == 0 {
+                continue;
+            }
             for col_idx in 0..8 {
                 if (byte >> col_idx) & 1 != 0 {
                     for sy in 0..scale {
-                        let py = y + row_idx * scale + sy;
-                        if py >= fb.height {
-                            continue;
-                        }
-                        for sx in 0..scale {
-                            let px_x = cx + col_idx * scale + sx;
-                            let idx = py * fb.stride + px_x;
-                            if px_x < fb.width && idx < max_pixels {
+                        let row_base =
+                            (y + row_idx * scale + sy) * fb.stride + cx + col_idx * scale;
+                        if row_base + scale <= max_pixels {
+                            for sx in 0..scale {
                                 unsafe {
-                                    ptr.add(idx).write_volatile(px);
+                                    ptr.add(row_base + sx).write_volatile(px);
                                 }
                             }
                         }
@@ -157,7 +167,7 @@ fn draw_text(fb: &FramebufferInfo, x: usize, y: usize, text: &str, scale: usize,
                 }
             }
         }
-        cx += 8 * scale;
+        cx += glyph_span;
     }
 }
 

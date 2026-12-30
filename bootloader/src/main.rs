@@ -66,6 +66,7 @@ fn main() -> Status {
     let mut notice: Option<&'static str> = None;
     let mut last_rendered_secs: Option<u32> = None;
     let mut needs_redraw = true;
+    let mut full_redraw = true;
 
     loop {
         let secs_left = timeout_ticks.map(|t| t.div_ceil(TICKS_PER_SEC));
@@ -75,8 +76,17 @@ fn main() -> Status {
         }
 
         if needs_redraw {
-            render_menu(&mut canvas, &config, &entries, selected, secs_left, notice);
+            render_menu(
+                &mut canvas,
+                &config,
+                &entries,
+                selected,
+                secs_left,
+                notice,
+                full_redraw,
+            );
             needs_redraw = false;
+            full_redraw = false;
         }
 
         let key = boot::open_protocol_exclusive::<Input>(input_handle)
@@ -98,8 +108,10 @@ fn main() -> Status {
                     let c = char::from(ch);
                     if c == '\r' || c == '\n' {
                         notice = execute_entry(&mut canvas, &mut config, &entries[selected]);
+                        full_redraw = true;
                     } else if c == 'c' || c == 'C' {
                         run_customizer(&mut canvas, &mut config);
+                        full_redraw = true;
                     }
                 }
                 _ => {}
@@ -111,6 +123,7 @@ fn main() -> Status {
                 timeout_ticks = None;
                 notice = execute_entry(&mut canvas, &mut config, &entries[selected]);
                 needs_redraw = true;
+                full_redraw = true;
             } else {
                 *ticks -= 1;
             }
@@ -186,21 +199,23 @@ fn render_menu(
     selected: usize,
     secs_left: Option<u32>,
     notice: Option<&str>,
+    full_redraw: bool,
 ) {
-    canvas.clear_background(config.bg);
-
     let box_w = canvas.width.saturating_sub(120).min(780);
     let box_h = canvas.height.saturating_sub(110).min(520);
     let bx = (canvas.width.saturating_sub(box_w)) / 2;
     let by = (canvas.height.saturating_sub(box_h)) / 2;
 
-    canvas.draw_text_centered(
-        canvas.width / 2,
-        by.saturating_sub(36),
-        "LarpBoot v0.1  |  larpOS Boot Manager",
-        2,
-        config.accent,
-    );
+    if full_redraw {
+        canvas.clear_background(config.bg);
+        canvas.draw_text_centered(
+            canvas.width / 2,
+            by.saturating_sub(36),
+            "LarpBoot v0.1  |  larpOS Boot Manager",
+            2,
+            config.accent,
+        );
+    }
 
     canvas.fill_rect(bx, by, box_w, box_h, config.panel_bg);
     if config.show_border {
@@ -261,6 +276,9 @@ fn render_menu(
     }
 
     let footer_y = by + box_h + 16;
+    if !full_redraw {
+        canvas.restore_background_rows(footer_y, 12, config.bg);
+    }
     let hint = if let Some(msg) = notice {
         format!("Notice: {}", msg)
     } else if let Some(s) = secs_left {

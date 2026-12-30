@@ -4,8 +4,6 @@ use uefi::proto::media::fs::SimpleFileSystem;
 use uefi::runtime::{self, ResetType, VariableAttributes, VariableVendor};
 use uefi::{CStr16, CString16, Status, cstr16};
 
-use crate::config_io::esp_file_exists;
-
 const LINUX_CANDIDATES: &[&str] = &[
     "\\EFI\\arch\\grubx64.efi",
     "\\EFI\\ubuntu\\grubx64.efi",
@@ -33,13 +31,37 @@ pub struct BootEntry {
     pub action: EntryAction,
 }
 
-/// Builds the familiar GRUB-style boot menu, always ending with "Customize your bootloader".
+/// Builds the familiar GRUB-style boot menu in a single pass over mounted ESP filesystems.
 pub fn discover_entries() -> Vec<BootEntry> {
-    let linux_path = LINUX_CANDIDATES
-        .iter()
-        .copied()
-        .find(|p| esp_file_exists(p));
-    let windows_found = esp_file_exists(WINDOWS_EFI);
+    let mut linux_path: Option<&'static str> = None;
+    let mut windows_found = false;
+
+    if let Ok(handles) = boot::find_handles::<SimpleFileSystem>() {
+        for handle in handles {
+            if let Ok(sfs) = boot::open_protocol_exclusive::<SimpleFileSystem>(handle) {
+                let mut fs = uefi::fs::FileSystem::new(sfs);
+                if linux_path.is_none() {
+                    for &candidate in LINUX_CANDIDATES {
+                        if let Ok(cstr) = CString16::try_from(candidate)
+                            && fs.try_exists(uefi::fs::Path::new(&cstr)).unwrap_or(false)
+                        {
+                            linux_path = Some(candidate);
+                            break;
+                        }
+                    }
+                }
+                if !windows_found
+                    && let Ok(cstr) = CString16::try_from(WINDOWS_EFI)
+                    && fs.try_exists(uefi::fs::Path::new(&cstr)).unwrap_or(false)
+                {
+                    windows_found = true;
+                }
+                if linux_path.is_some() && windows_found {
+                    break;
+                }
+            }
+        }
+    }
 
     alloc::vec![
         BootEntry {
