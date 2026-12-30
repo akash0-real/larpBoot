@@ -1,0 +1,117 @@
+name: Release Artifacts
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to attach artifacts to (leave empty for dry run)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build-boot-artifacts:
+    name: Build Bootloader, Kernel & Linux Customizer
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@nightly
+        with:
+          targets: x86_64-unknown-none,x86_64-unknown-uefi
+          components: rust-src
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build release artifacts
+        run: |
+          mkdir -p dist
+
+          if [ -d "bootloader" ]; then
+            cargo build -p bootloader --target x86_64-unknown-uefi --release
+            cp target/x86_64-unknown-uefi/release/bootloader.efi dist/toyboot-x86_64.efi
+          fi
+
+          if [ -d "kernel" ]; then
+            cargo build -p kernel --target x86_64-unknown-none --release
+            cp target/x86_64-unknown-none/release/kernel dist/toyos-kernel-x86_64.elf
+          fi
+
+          if [ -d "builder" ] && [ -f "dist/toyboot-x86_64.efi" ] && [ -f "dist/toyos-kernel-x86_64.elf" ]; then
+            cargo run -p builder --release -- \
+              --bootloader dist/toyboot-x86_64.efi \
+              --kernel dist/toyos-kernel-x86_64.elf \
+              --output dist/toyos-uefi-x86_64.img
+          fi
+
+          if [ -d "customizer" ]; then
+            cargo build -p customizer --release
+            cp target/release/toyboot-customizer dist/toyboot-customizer-linux-x86_64
+          fi
+
+          if [ ! -d "bootloader" ] && [ ! -d "kernel" ]; then
+            cargo build --release
+            find target/release -maxdepth 1 -type f -executable -exec cp {} dist/ \;
+          fi
+
+          (cd dist && sha256sum * > SHA256SUMS-linux.txt)
+
+      - name: Upload artifacts to workflow run
+        uses: actions/upload-artifact@v4
+        with:
+          name: toyos-linux-and-boot-artifacts
+          path: dist/*
+
+      - name: Attach artifacts to GitHub Release
+        if: github.event_name == 'release' || inputs.tag != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.tag }}
+          files: dist/*
+
+  build-windows-customizer:
+    name: Build Windows Customizer Executable
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check if customizer crate exists
+        id: check
+        shell: bash
+        run: |
+          if [ -d "customizer" ]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install Rust toolchain
+        if: steps.check.outputs.exists == 'true'
+        uses: dtolnay/rust-toolchain@nightly
+
+      - uses: Swatinem/rust-cache@v2
+        if: steps.check.outputs.exists == 'true'
+
+      - name: Build Windows customizer
+        if: steps.check.outputs.exists == 'true'
+        shell: bash
+        run: |
+          mkdir -p dist
+          cargo build -p customizer --release
+          cp target/release/toyboot-customizer.exe dist/toyboot-customizer-windows-x86_64.exe
+          (cd dist && sha256sum * > SHA256SUMS-windows.txt)
+
+      - name: Attach Windows executable to GitHub Release
+        if: steps.check.outputs.exists == 'true' && (github.event_name == 'release' || inputs.tag != '')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.tag }}
+          files: dist/*

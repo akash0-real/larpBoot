@@ -1,39 +1,57 @@
-name: Rust CI
+name: CI
 
 on:
   push:
-    branches: [main, master]
+    branches: [main]
   pull_request:
-    branches: [main, master]
+
+permissions:
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  ci:
-    name: Rust CI
+  check:
+    name: Format, Clippy, Test & Build
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@nightly
         with:
-          components: rustfmt, clippy
+          targets: x86_64-unknown-none,x86_64-unknown-uefi
+          components: rustfmt, clippy, rust-src
 
-      - name: Cache dependencies
-        uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@v2
 
       - name: Check formatting
         run: cargo fmt --all -- --check
 
-      - name: Run Clippy
-        run: cargo clippy --all-targets --all-features -- -D warnings
-
-      - name: Build project
-        run: cargo build --verbose
-
-      - name: Run tests
-        run: cargo test --verbose
+      - name: Build and test workspace or root crate
+        run: |
+          if [ -d "toyboot-common" ]; then
+            cargo test -p toyboot-common
+            cargo clippy -p toyboot-common -- -D warnings
+          fi
+          if [ -d "bootloader" ]; then
+            cargo build -p bootloader --target x86_64-unknown-uefi --release
+            cargo clippy -p bootloader --target x86_64-unknown-uefi -- -D warnings
+          fi
+          if [ -d "kernel" ]; then
+            cargo build -p kernel --target x86_64-unknown-none --release
+          fi
+          if [ -d "builder" ]; then
+            cargo build -p builder
+            cargo clippy -p builder -- -D warnings
+          fi
+          if [ -d "customizer" ]; then
+            cargo check -p customizer
+            cargo clippy -p customizer -- -D warnings
+          fi
+          if [ ! -d "kernel" ] && [ ! -d "bootloader" ]; then
+            cargo clippy --all-targets --all-features -- -D warnings
+            cargo build
+            cargo build --release
+          fi

@@ -1,0 +1,10 @@
+# Default owner for everything in the repository
+* @akash0-real
+
+# Explicit ownership for critical areas
+/.github/ @akash0-real
+/bootloader/ @akash0-real
+/kernel/ @akash0-real
+/builder/ @akash0-real
+/customizer/ @akash0-real
+/toyboot-common/ @akash0-real
