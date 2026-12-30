@@ -3,7 +3,6 @@ use alloc::vec::Vec;
 use larpboot_common::{CONFIG_ESP_PATH, LarpBootConfig, WALLPAPER_ESP_PATH};
 use uefi::boot;
 use uefi::fs::{FileSystem, Path};
-use uefi::proto::media::fs::SimpleFileSystem;
 
 const CONFIG_DIR: &str = "\\EFI\\LarpBoot";
 
@@ -67,23 +66,4 @@ pub fn read_esp_file(path: &str) -> Result<Vec<u8>, &'static str> {
     let cstr = uefi::CString16::try_from(path).map_err(|_| "Invalid path")?;
     fs.read(Path::new(&cstr))
         .map_err(|_| "File not found on ESP")
-}
-
-/// Checks whether a file exists on any mounted SimpleFileSystem handle.
-pub fn esp_file_exists(path: &str) -> bool {
-    let Ok(cstr) = uefi::CString16::try_from(path) else {
-        return false;
-    };
-    let Ok(handles) = boot::find_handles::<SimpleFileSystem>() else {
-        return false;
-    };
-    for handle in handles {
-        if let Ok(sfs) = boot::open_protocol_exclusive::<SimpleFileSystem>(handle) {
-            let mut fs = FileSystem::new(sfs);
-            if fs.try_exists(Path::new(&cstr)).unwrap_or(false) {
-                return true;
-            }
-        }
-    }
-    false
 }
