@@ -1,0 +1,18 @@
+# Cyber Neon
+preset = "cyber-neon"
+bg = "#0A0816"
+panel_bg = "#120E26"
+fg = "#EEF4FF"
+muted = "#8E88B8"
+accent = "#00F0B5"
+accent_fg = "#0A0816"
+border = "#7A42FF"
+selection_style = "outline-glow"
+nav_behavior = "wrap"
+timeout_secs = 8
+animation_speed = 3
+show_border = true
+show_kernel_logs = true
+easter_egg_mode = "random"
+easter_egg_index = 0
+custom_easter_egg = "Booting Toy OS at plaid speed..."

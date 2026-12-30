@@ -1,0 +1,18 @@
+# Nord
+preset = "toy-night"
+bg = "#2E3440"
+panel_bg = "#3B4252"
+fg = "#ECEFF4"
+muted = "#D8DEE9"
+accent = "#88C0D0"
+accent_fg = "#2E3440"
+border = "#4C566A"
+selection_style = "underline"
+nav_behavior = "wrap"
+timeout_secs = 8
+animation_speed = 3
+show_border = true
+show_kernel_logs = true
+easter_egg_mode = "random"
+easter_egg_index = 0
+custom_easter_egg = "Warming up the framebuffer..."

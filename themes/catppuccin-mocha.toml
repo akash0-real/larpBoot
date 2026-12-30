@@ -1,0 +1,18 @@
+# Catppuccin Mocha
+preset = "toy-night"
+bg = "#11111B"
+panel_bg = "#1E1E2E"
+fg = "#CDD6F4"
+muted = "#A6ADC8"
+accent = "#CBA6F7"
+accent_fg = "#11111B"
+border = "#45475A"
+selection_style = "pill"
+nav_behavior = "wrap"
+timeout_secs = 8
+animation_speed = 3
+show_border = true
+show_kernel_logs = true
+easter_egg_mode = "random"
+easter_egg_index = 0
+custom_easter_egg = "Loading the greatness..."

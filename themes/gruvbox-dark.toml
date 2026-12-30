@@ -1,0 +1,18 @@
+# Gruvbox Dark
+preset = "solar-amber"
+bg = "#1D2021"
+panel_bg = "#282828"
+fg = "#EBDBB2"
+muted = "#A89984"
+accent = "#FABD2F"
+accent_fg = "#1D2021"
+border = "#504945"
+selection_style = "solid-bar"
+nav_behavior = "wrap"
+timeout_secs = 8
+animation_speed = 3
+show_border = true
+show_kernel_logs = true
+easter_egg_mode = "random"
+easter_egg_index = 0
+custom_easter_egg = "Waking up the silicon..."
