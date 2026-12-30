@@ -1,0 +1,617 @@
+use core::fmt::{self, Write};
+
+pub const CONFIG_ESP_PATH: &str = "\\EFI\\ToyBoot\\config.toml";
+pub const MAX_CUSTOM_MSG_LEN: usize = 72;
+
+pub const DEFAULT_EASTER_EGGS: &[&str] = &[
+    "Loading the greatness...",
+    "Waking up the silicon...",
+    "Bribing the memory controller...",
+    "Politely asking the CPU to cooperate...",
+    "Counting every byte twice...",
+    "Warming up the framebuffer...",
+    "Booting Toy OS at plaid speed...",
+    "No bloatware found. Proceeding.",
+];
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Color {
+    pub r: u8,
+    pub g: u8,
+    pub b: u8,
+}
+
+impl Color {
+    pub const fn rgb(r: u8, g: u8, b: u8) -> Self {
+        Self { r, g, b }
+    }
+
+    pub fn parse_hex(s: &str) -> Option<Self> {
+        let hex = s.trim().trim_matches('"').trim_start_matches('#');
+        if hex.len() != 6 {
+            return None;
+        }
+        let r = u8::from_str_radix(&hex[0..2], 16).ok()?;
+        let g = u8::from_str_radix(&hex[2..4], 16).ok()?;
+        let b = u8::from_str_radix(&hex[4..6], 16).ok()?;
+        Some(Self { r, g, b })
+    }
+
+    pub fn write_hex(&self, out: &mut impl Write) -> fmt::Result {
+        write!(out, "#{:02X}{:02X}{:02X}", self.r, self.g, self.b)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SelectionStyle {
+    SolidBar,
+    Pill,
+    Underline,
+    OutlineGlow,
+}
+
+impl SelectionStyle {
+    pub const ALL: [Self; 4] = [
+        Self::SolidBar,
+        Self::Pill,
+        Self::Underline,
+        Self::OutlineGlow,
+    ];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::SolidBar => "solid-bar",
+            Self::Pill => "pill",
+            Self::Underline => "underline",
+            Self::OutlineGlow => "outline-glow",
+        }
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::SolidBar => "Solid Bar (GRUB)",
+            Self::Pill => "Rounded Pill",
+            Self::Underline => "Accent Underline",
+            Self::OutlineGlow => "Outline Glow",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s.trim().trim_matches('"') {
+            "solid-bar" | "bar" => Some(Self::SolidBar),
+            "pill" => Some(Self::Pill),
+            "underline" => Some(Self::Underline),
+            "outline-glow" | "glow" => Some(Self::OutlineGlow),
+            _ => None,
+        }
+    }
+
+    pub fn next(self) -> Self {
+        match self {
+            Self::SolidBar => Self::Pill,
+            Self::Pill => Self::Underline,
+            Self::Underline => Self::OutlineGlow,
+            Self::OutlineGlow => Self::SolidBar,
+        }
+    }
+
+    pub fn prev(self) -> Self {
+        match self {
+            Self::SolidBar => Self::OutlineGlow,
+            Self::Pill => Self::SolidBar,
+            Self::Underline => Self::Pill,
+            Self::OutlineGlow => Self::Underline,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NavBehavior {
+    Wrap,
+    Clamp,
+}
+
+impl NavBehavior {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Wrap => "wrap",
+            Self::Clamp => "clamp",
+        }
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Wrap => "Wrap Around",
+            Self::Clamp => "Stop at Edges",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s.trim().trim_matches('"') {
+            "wrap" => Some(Self::Wrap),
+            "clamp" | "stop" => Some(Self::Clamp),
+            _ => None,
+        }
+    }
+
+    pub fn toggle(self) -> Self {
+        match self {
+            Self::Wrap => Self::Clamp,
+            Self::Clamp => Self::Wrap,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EasterEggMode {
+    Random,
+    Sequential,
+    Off,
+}
+
+impl EasterEggMode {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Random => "random",
+            Self::Sequential => "sequential",
+            Self::Off => "off",
+        }
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Random => "Random",
+            Self::Sequential => "Sequential",
+            Self::Off => "Off",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s.trim().trim_matches('"') {
+            "random" => Some(Self::Random),
+            "sequential" | "seq" => Some(Self::Sequential),
+            "off" | "none" => Some(Self::Off),
+            _ => None,
+        }
+    }
+
+    pub fn next(self) -> Self {
+        match self {
+            Self::Random => Self::Sequential,
+            Self::Sequential => Self::Off,
+            Self::Off => Self::Random,
+        }
+    }
+
+    pub fn prev(self) -> Self {
+        match self {
+            Self::Random => Self::Off,
+            Self::Sequential => Self::Random,
+            Self::Off => Self::Sequential,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ThemePreset {
+    ClassicGrub,
+    ToyNight,
+    CyberNeon,
+    SolarAmber,
+    MonoPaper,
+}
+
+impl ThemePreset {
+    pub const ALL: [Self; 5] = [
+        Self::ToyNight,
+        Self::ClassicGrub,
+        Self::CyberNeon,
+        Self::SolarAmber,
+        Self::MonoPaper,
+    ];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::ClassicGrub => "classic-grub",
+            Self::ToyNight => "toy-night",
+            Self::CyberNeon => "cyber-neon",
+            Self::SolarAmber => "solar-amber",
+            Self::MonoPaper => "mono-paper",
+        }
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::ClassicGrub => "Classic GRUB",
+            Self::ToyNight => "Toy Night",
+            Self::CyberNeon => "Cyber Neon",
+            Self::SolarAmber => "Solar Amber",
+            Self::MonoPaper => "Mono Paper",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s.trim().trim_matches('"') {
+            "classic-grub" => Some(Self::ClassicGrub),
+            "toy-night" => Some(Self::ToyNight),
+            "cyber-neon" => Some(Self::CyberNeon),
+            "solar-amber" => Some(Self::SolarAmber),
+            "mono-paper" => Some(Self::MonoPaper),
+            _ => None,
+        }
+    }
+
+    pub fn next(self) -> Self {
+        match self {
+            Self::ToyNight => Self::ClassicGrub,
+            Self::ClassicGrub => Self::CyberNeon,
+            Self::CyberNeon => Self::SolarAmber,
+            Self::SolarAmber => Self::MonoPaper,
+            Self::MonoPaper => Self::ToyNight,
+        }
+    }
+
+    pub fn prev(self) -> Self {
+        match self {
+            Self::ToyNight => Self::MonoPaper,
+            Self::ClassicGrub => Self::ToyNight,
+            Self::CyberNeon => Self::ClassicGrub,
+            Self::SolarAmber => Self::CyberNeon,
+            Self::MonoPaper => Self::SolarAmber,
+        }
+    }
+}
+
+/// Complete customizable bootloader configuration.
+/// Fixed-size, `no_std`, and safe to parse from untrusted disk input.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ToyBootConfig {
+    pub preset: ThemePreset,
+    pub bg: Color,
+    pub panel_bg: Color,
+    pub fg: Color,
+    pub muted: Color,
+    pub accent: Color,
+    pub accent_fg: Color,
+    pub border: Color,
+    pub selection_style: SelectionStyle,
+    pub nav_behavior: NavBehavior,
+    pub timeout_secs: u8,
+    pub animation_speed: u8,
+    pub show_border: bool,
+    pub show_kernel_logs: bool,
+    pub easter_egg_mode: EasterEggMode,
+    pub easter_egg_index: u8,
+    pub custom_easter_egg: [u8; MAX_CUSTOM_MSG_LEN],
+    pub custom_easter_egg_len: usize,
+}
+
+impl Default for ToyBootConfig {
+    fn default() -> Self {
+        Self::from_preset(ThemePreset::ToyNight)
+    }
+}
+
+impl ToyBootConfig {
+    pub fn from_preset(preset: ThemePreset) -> Self {
+        let mut cfg = Self {
+            preset,
+            bg: Color::rgb(13, 17, 23),
+            panel_bg: Color::rgb(22, 27, 34),
+            fg: Color::rgb(230, 237, 243),
+            muted: Color::rgb(139, 148, 158),
+            accent: Color::rgb(88, 166, 255),
+            accent_fg: Color::rgb(13, 17, 23),
+            border: Color::rgb(48, 54, 61),
+            selection_style: SelectionStyle::Pill,
+            nav_behavior: NavBehavior::Wrap,
+            timeout_secs: 8,
+            animation_speed: 3,
+            show_border: true,
+            show_kernel_logs: true,
+            easter_egg_mode: EasterEggMode::Random,
+            easter_egg_index: 0,
+            custom_easter_egg: [0; MAX_CUSTOM_MSG_LEN],
+            custom_easter_egg_len: 0,
+        };
+        cfg.apply_preset_colors(preset);
+        cfg
+    }
+
+    pub fn apply_preset_colors(&mut self, preset: ThemePreset) {
+        self.preset = preset;
+        match preset {
+            ThemePreset::ClassicGrub => {
+                self.bg = Color::rgb(0, 0, 0);
+                self.panel_bg = Color::rgb(12, 12, 12);
+                self.fg = Color::rgb(212, 212, 212);
+                self.muted = Color::rgb(136, 136, 136);
+                self.accent = Color::rgb(212, 212, 212);
+                self.accent_fg = Color::rgb(0, 0, 0);
+                self.border = Color::rgb(170, 170, 170);
+                self.selection_style = SelectionStyle::SolidBar;
+            }
+            ThemePreset::ToyNight => {
+                self.bg = Color::rgb(13, 17, 23);
+                self.panel_bg = Color::rgb(22, 27, 34);
+                self.fg = Color::rgb(230, 237, 243);
+                self.muted = Color::rgb(139, 148, 158);
+                self.accent = Color::rgb(88, 166, 255);
+                self.accent_fg = Color::rgb(13, 17, 23);
+                self.border = Color::rgb(48, 54, 61);
+                self.selection_style = SelectionStyle::Pill;
+            }
+            ThemePreset::CyberNeon => {
+                self.bg = Color::rgb(10, 8, 22);
+                self.panel_bg = Color::rgb(18, 14, 38);
+                self.fg = Color::rgb(238, 244, 255);
+                self.muted = Color::rgb(142, 136, 184);
+                self.accent = Color::rgb(0, 240, 181);
+                self.accent_fg = Color::rgb(10, 8, 22);
+                self.border = Color::rgb(122, 66, 255);
+                self.selection_style = SelectionStyle::OutlineGlow;
+            }
+            ThemePreset::SolarAmber => {
+                self.bg = Color::rgb(24, 18, 12);
+                self.panel_bg = Color::rgb(36, 27, 18);
+                self.fg = Color::rgb(252, 236, 208);
+                self.muted = Color::rgb(186, 154, 114);
+                self.accent = Color::rgb(255, 168, 38);
+                self.accent_fg = Color::rgb(24, 18, 12);
+                self.border = Color::rgb(112, 78, 38);
+                self.selection_style = SelectionStyle::Underline;
+            }
+            ThemePreset::MonoPaper => {
+                self.bg = Color::rgb(244, 241, 234);
+                self.panel_bg = Color::rgb(255, 253, 249);
+                self.fg = Color::rgb(24, 24, 27);
+                self.muted = Color::rgb(102, 102, 110);
+                self.accent = Color::rgb(24, 24, 27);
+                self.accent_fg = Color::rgb(244, 241, 234);
+                self.border = Color::rgb(194, 188, 176);
+                self.selection_style = SelectionStyle::SolidBar;
+            }
+        }
+    }
+
+    pub fn custom_easter_egg_str(&self) -> &str {
+        let len = self.custom_easter_egg_len.min(MAX_CUSTOM_MSG_LEN);
+        core::str::from_utf8(&self.custom_easter_egg[..len]).unwrap_or("")
+    }
+
+    pub fn set_custom_easter_egg(&mut self, msg: &str) {
+        let trimmed = msg.trim();
+        let bytes = trimmed.as_bytes();
+        let len = bytes.len().min(MAX_CUSTOM_MSG_LEN);
+        self.custom_easter_egg = [0; MAX_CUSTOM_MSG_LEN];
+        self.custom_easter_egg[..len].copy_from_slice(&bytes[..len]);
+        self.custom_easter_egg_len = len;
+    }
+
+    /// Picks the Easter egg message for this boot based on mode and a seed (e.g., TSC / timer).
+    pub fn pick_easter_egg(&self, seed: u64) -> Option<&str> {
+        match self.easter_egg_mode {
+            EasterEggMode::Off => None,
+            EasterEggMode::Random => {
+                let custom = self.custom_easter_egg_str();
+                if !custom.is_empty() && (seed & 1) == 0 {
+                    return Some(custom);
+                }
+                let idx = (seed as usize) % DEFAULT_EASTER_EGGS.len();
+                Some(DEFAULT_EASTER_EGGS[idx])
+            }
+            EasterEggMode::Sequential => {
+                let custom = self.custom_easter_egg_str();
+                if !custom.is_empty() {
+                    return Some(custom);
+                }
+                let idx = (self.easter_egg_index as usize) % DEFAULT_EASTER_EGGS.len();
+                Some(DEFAULT_EASTER_EGGS[idx])
+            }
+        }
+    }
+
+    /// Parses a TOML-like configuration file safely. Unknown keys or invalid values
+    /// are silently skipped so a broken config can never prevent booting.
+    pub fn parse(src: &str) -> Self {
+        let mut cfg = Self::default();
+        for raw_line in src.lines() {
+            let line = raw_line.trim();
+            if line.is_empty() || line.starts_with('#') || line.starts_with('[') {
+                continue;
+            }
+            let Some((k, v)) = line.split_once('=') else {
+                continue;
+            };
+            let key = k.trim();
+            let val = v.trim();
+            match key {
+                "preset" => {
+                    if let Some(p) = ThemePreset::parse(val) {
+                        cfg.apply_preset_colors(p);
+                    }
+                }
+                "bg" => {
+                    if let Some(c) = Color::parse_hex(val) {
+                        cfg.bg = c;
+                    }
+                }
+                "panel_bg" => {
+                    if let Some(c) = Color::parse_hex(val) {
+                        cfg.panel_bg = c;
+                    }
+                }
+                "fg" => {
+                    if let Some(c) = Color::parse_hex(val) {
+                        cfg.fg = c;
+                    }
+                }
+                "muted" => {
+                    if let Some(c) = Color::parse_hex(val) {
+                        cfg.muted = c;
+                    }
+                }
+                "accent" => {
+                    if let Some(c) = Color::parse_hex(val) {
+                        cfg.accent = c;
+                    }
+                }
+                "accent_fg" => {
+                    if let Some(c) = Color::parse_hex(val) {
+                        cfg.accent_fg = c;
+                    }
+                }
+                "border" => {
+                    if let Some(c) = Color::parse_hex(val) {
+                        cfg.border = c;
+                    }
+                }
+                "selection_style" => {
+                    if let Some(s) = SelectionStyle::parse(val) {
+                        cfg.selection_style = s;
+                    }
+                }
+                "nav_behavior" => {
+                    if let Some(n) = NavBehavior::parse(val) {
+                        cfg.nav_behavior = n;
+                    }
+                }
+                "timeout_secs" => {
+                    if let Ok(n) = val.parse::<u8>() {
+                        cfg.timeout_secs = n.min(60);
+                    }
+                }
+                "animation_speed" => {
+                    if let Ok(n) = val.parse::<u8>() {
+                        cfg.animation_speed = n.clamp(1, 5);
+                    }
+                }
+                "show_border" => {
+                    if let Some(b) = parse_bool(val) {
+                        cfg.show_border = b;
+                    }
+                }
+                "show_kernel_logs" => {
+                    if let Some(b) = parse_bool(val) {
+                        cfg.show_kernel_logs = b;
+                    }
+                }
+                "easter_egg_mode" => {
+                    if let Some(m) = EasterEggMode::parse(val) {
+                        cfg.easter_egg_mode = m;
+                    }
+                }
+                "easter_egg_index" => {
+                    if let Ok(n) = val.parse::<u8>() {
+                        cfg.easter_egg_index = n;
+                    }
+                }
+                "custom_easter_egg" => {
+                    cfg.set_custom_easter_egg(val.trim_matches('"'));
+                }
+                _ => {}
+            }
+        }
+        cfg
+    }
+
+    /// Serializes the config into a fixed-size UTF-8 buffer without heap allocation.
+    pub fn serialize(&self, out: &mut [u8]) -> usize {
+        let mut w = SliceWriter { buf: out, pos: 0 };
+        let _ = writeln!(w, "# ToyBoot Configuration");
+        let _ = writeln!(w, "# Edit in-bootloader or with toyboot-customizer.");
+        let _ = writeln!(w);
+        let _ = writeln!(w, "preset = \"{}\"", self.preset.as_str());
+        let _ = write_color(&mut w, "bg", self.bg);
+        let _ = write_color(&mut w, "panel_bg", self.panel_bg);
+        let _ = write_color(&mut w, "fg", self.fg);
+        let _ = write_color(&mut w, "muted", self.muted);
+        let _ = write_color(&mut w, "accent", self.accent);
+        let _ = write_color(&mut w, "accent_fg", self.accent_fg);
+        let _ = write_color(&mut w, "border", self.border);
+        let _ = writeln!(w, "selection_style = \"{}\"", self.selection_style.as_str());
+        let _ = writeln!(w, "nav_behavior = \"{}\"", self.nav_behavior.as_str());
+        let _ = writeln!(w, "timeout_secs = {}", self.timeout_secs);
+        let _ = writeln!(w, "animation_speed = {}", self.animation_speed);
+        let _ = writeln!(w, "show_border = {}", self.show_border);
+        let _ = writeln!(w, "show_kernel_logs = {}", self.show_kernel_logs);
+        let _ = writeln!(w, "easter_egg_mode = \"{}\"", self.easter_egg_mode.as_str());
+        let _ = writeln!(w, "easter_egg_index = {}", self.easter_egg_index);
+        let _ = writeln!(
+            w,
+            "custom_easter_egg = \"{}\"",
+            self.custom_easter_egg_str()
+        );
+        w.pos
+    }
+}
+
+fn parse_bool(s: &str) -> Option<bool> {
+    match s.trim() {
+        "true" => Some(true),
+        "false" => Some(false),
+        _ => None,
+    }
+}
+
+fn write_color(w: &mut SliceWriter<'_>, key: &str, color: Color) -> fmt::Result {
+    write!(w, "{} = \"", key)?;
+    color.write_hex(w)?;
+    writeln!(w, "\"")
+}
+
+struct SliceWriter<'a> {
+    buf: &'a mut [u8],
+    pos: usize,
+}
+
+impl Write for SliceWriter<'_> {
+    fn write_str(&mut self, s: &str) -> fmt::Result {
+        let bytes = s.as_bytes();
+        let remaining = self.buf.len().saturating_sub(self.pos);
+        let n = bytes.len().min(remaining);
+        self.buf[self.pos..self.pos + n].copy_from_slice(&bytes[..n]);
+        self.pos += n;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn roundtrip_config() {
+        let mut cfg = ToyBootConfig::from_preset(ThemePreset::CyberNeon);
+        cfg.timeout_secs = 12;
+        cfg.nav_behavior = NavBehavior::Clamp;
+        cfg.easter_egg_mode = EasterEggMode::Sequential;
+        cfg.set_custom_easter_egg("Loading the greatness...");
+
+        let mut buf = [0u8; 2048];
+        let len = cfg.serialize(&mut buf);
+        let text = core::str::from_utf8(&buf[..len]).unwrap();
+        let parsed = ToyBootConfig::parse(text);
+        assert_eq!(cfg, parsed);
+    }
+
+    #[test]
+    fn malformed_config_never_panics() {
+        let garbage =
+            "???\nbg = not-a-color\ntimeout_secs = 999\nanimation_speed = 0\nunknown = 123\n";
+        let cfg = ToyBootConfig::parse(garbage);
+        assert_eq!(cfg.bg, ToyBootConfig::default().bg);
+        assert_eq!(cfg.timeout_secs, 8);
+        assert_eq!(cfg.animation_speed, 1);
+    }
+
+    #[test]
+    fn color_hex_parse() {
+        assert_eq!(
+            Color::parse_hex("#58A6FF"),
+            Some(Color::rgb(0x58, 0xA6, 0xFF))
+        );
+        assert_eq!(Color::parse_hex("invalid"), None);
+    }
+}

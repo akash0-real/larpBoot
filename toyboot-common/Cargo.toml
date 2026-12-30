@@ -1,0 +1,9 @@
+[package]
+name = "toyboot-common"
+version = "0.1.0"
+edition = "2024"
+description = "Shared BootInfo ABI and crash-proof theme configuration for Toy OS bootloader, kernel, and customizer."
+
+[features]
+default = []
+std = []
