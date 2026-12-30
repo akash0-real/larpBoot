@@ -1,6 +1,6 @@
 [workspace]
 members = [
-    "toyboot-common",
+    "larpboot-common",
     "bootloader",
     "kernel",
     "builder",

@@ -2,10 +2,10 @@
 name = "kernel"
 version = "0.1.0"
 edition = "2024"
-description = "Freestanding x86_64 kernel for Toy OS booted via ToyBoot."
+description = "Freestanding x86_64 kernel for larpOS booted via LarpBoot."
 
 [dependencies]
-toyboot-common = { path = "../toyboot-common" }
+larpboot-common = { path = "../larpboot-common" }
 font8x8 = { version = "0.3.1", default-features = false, features = ["unicode"] }
 
 [[bin]]

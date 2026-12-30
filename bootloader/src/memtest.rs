@@ -1,13 +1,13 @@
 use alloc::format;
 use alloc::vec;
-use toyboot_common::{Color, ToyBootConfig};
+use larpboot_common::{Color, LarpBootConfig};
 use uefi::boot;
 use uefi::mem::memory_map::{MemoryMap, MemoryType};
 use uefi::proto::console::text::Input;
 
 use crate::gfx::Canvas;
 
-pub fn run_memtest(canvas: &mut Canvas, config: &ToyBootConfig) {
+pub fn run_memtest(canvas: &mut Canvas, config: &LarpBootConfig) {
     let mut usable_bytes: u64 = 0;
     let mut total_bytes: u64 = 0;
     let mut region_count: usize = 0;
@@ -23,8 +23,7 @@ pub fn run_memtest(canvas: &mut Canvas, config: &ToyBootConfig) {
         }
     }
 
-    // Quick 4 MiB RAM pattern verification test (walking 0xAA / 0x55 / index pattern)
-    let test_len = 1024 * 1024; // 1M u32 = 4 MiB
+    let test_len = 1024 * 1024;
     let mut buf = vec![0u32; test_len];
     let mut errors = 0usize;
 
@@ -37,7 +36,7 @@ pub fn run_memtest(canvas: &mut Canvas, config: &ToyBootConfig) {
         }
     }
 
-    canvas.clear(config.bg);
+    canvas.clear_background(config.bg);
     let box_w = canvas.width.saturating_sub(120).min(760);
     let box_h = 340;
     let bx = (canvas.width.saturating_sub(box_w)) / 2;
@@ -51,7 +50,7 @@ pub fn run_memtest(canvas: &mut Canvas, config: &ToyBootConfig) {
     canvas.draw_text(
         bx + 28,
         by + 24,
-        "ToyBoot Memory Diagnostic",
+        "LarpBoot Memory Diagnostic",
         2,
         config.accent,
     );
@@ -118,6 +117,6 @@ pub fn wait_any_key() {
         if pressed {
             break;
         }
-        boot::stall(15_000);
+        boot::stall(10_000);
     }
 }

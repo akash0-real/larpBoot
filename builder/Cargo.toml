@@ -2,8 +2,8 @@
 name = "builder"
 version = "0.1.0"
 edition = "2024"
-description = "Builds a bootable FAT32 UEFI disk image containing ToyBoot, Toy OS kernel, and config.toml."
+description = "Builds a bootable FAT32 UEFI disk image containing LarpBoot, larpOS kernel, config.toml, and optional wallpaper.bmp."
 
 [dependencies]
 fatfs = "0.3.6"
-toyboot-common = { path = "../toyboot-common" }
+larpboot-common = { path = "../larpboot-common" }

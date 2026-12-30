@@ -3,7 +3,7 @@ use std::io::{Cursor, Seek, SeekFrom, Write};
 use std::path::PathBuf;
 
 use fatfs::{FatType, FileSystem, FormatVolumeOptions, FsOptions};
-use toyboot_common::ToyBootConfig;
+use larpboot_common::LarpBootConfig;
 
 const SECTOR_SIZE: u64 = 512;
 const PART_START_LBA: u32 = 2048; // 1 MiB alignment
@@ -15,6 +15,7 @@ fn main() {
     let mut kernel_path: Option<PathBuf> = None;
     let mut output_path: Option<PathBuf> = None;
     let mut config_path: Option<PathBuf> = None;
+    let mut wallpaper_path: Option<PathBuf> = None;
 
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -23,6 +24,7 @@ fn main() {
             "--kernel" => kernel_path = args.next().map(PathBuf::from),
             "--output" => output_path = args.next().map(PathBuf::from),
             "--config" => config_path = args.next().map(PathBuf::from),
+            "--wallpaper" => wallpaper_path = args.next().map(PathBuf::from),
             other => {
                 eprintln!("Unknown argument: {other}");
                 print_usage();
@@ -39,30 +41,32 @@ fn main() {
         print_usage();
         std::process::exit(1);
     });
-    let output = output_path.unwrap_or_else(|| PathBuf::from("target/toyos-uefi.img"));
+    let output = output_path.unwrap_or_else(|| PathBuf::from("target/larpos-uefi.img"));
 
     let bootloader_bytes = fs::read(&bootloader)
         .unwrap_or_else(|e| panic!("failed to read bootloader {}: {e}", bootloader.display()));
     let kernel_bytes = fs::read(&kernel)
         .unwrap_or_else(|e| panic!("failed to read kernel {}: {e}", kernel.display()));
 
-    let config_bytes = if let Some(cfg_p) = config_path {
-        fs::read(&cfg_p)
-            .unwrap_or_else(|e| panic!("failed to read config {}: {e}", cfg_p.display()))
+    let config_bytes = if let Some(cfg_p) = &config_path {
+        fs::read(cfg_p).unwrap_or_else(|e| panic!("failed to read config {}: {e}", cfg_p.display()))
     } else {
         let mut buf = [0u8; 2048];
-        let len = ToyBootConfig::default().serialize(&mut buf);
+        let len = LarpBootConfig::default().serialize(&mut buf);
         buf[..len].to_vec()
     };
 
-    // Build the FAT32 EFI System Partition in memory first, then write into the MBR-partitioned image.
+    let wallpaper_bytes = wallpaper_path.as_ref().map(|wp| {
+        fs::read(wp).unwrap_or_else(|e| panic!("failed to read wallpaper {}: {e}", wp.display()))
+    });
+
     let part_size = (PART_SECTORS as usize) * (SECTOR_SIZE as usize);
     let mut part_buf = vec![0u8; part_size];
     {
         let mut cursor = Cursor::new(&mut part_buf[..]);
         let format_opts = FormatVolumeOptions::new()
             .fat_type(FatType::Fat32)
-            .volume_label(*b"TOYOS_ESP  ");
+            .volume_label(*b"LARPOS_ESP ");
         fatfs::format_volume(&mut cursor, format_opts).expect("failed to format FAT32 partition");
 
         cursor.seek(SeekFrom::Start(0)).expect("seek failed");
@@ -71,7 +75,9 @@ fn main() {
 
         let efi_dir = root.create_dir("EFI").expect("create /EFI");
         let boot_dir = efi_dir.create_dir("BOOT").expect("create /EFI/BOOT");
-        let toyboot_dir = efi_dir.create_dir("ToyBoot").expect("create /EFI/ToyBoot");
+        let larpboot_dir = efi_dir
+            .create_dir("LarpBoot")
+            .expect("create /EFI/LarpBoot");
 
         let mut bootx64 = boot_dir
             .create_file("BOOTX64.EFI")
@@ -81,7 +87,7 @@ fn main() {
             .expect("write BOOTX64.EFI");
         bootx64.flush().expect("flush BOOTX64.EFI");
 
-        let mut kernel_file = toyboot_dir
+        let mut kernel_file = larpboot_dir
             .create_file("kernel.elf")
             .expect("create kernel.elf");
         kernel_file
@@ -89,13 +95,21 @@ fn main() {
             .expect("write kernel.elf");
         kernel_file.flush().expect("flush kernel.elf");
 
-        let mut cfg_file = toyboot_dir
+        let mut cfg_file = larpboot_dir
             .create_file("config.toml")
             .expect("create config.toml");
         cfg_file
             .write_all(&config_bytes)
             .expect("write config.toml");
         cfg_file.flush().expect("flush config.toml");
+
+        if let Some(wp_bytes) = wallpaper_bytes {
+            let mut wp_file = larpboot_dir
+                .create_file("wallpaper.bmp")
+                .expect("create wallpaper.bmp");
+            wp_file.write_all(&wp_bytes).expect("write wallpaper.bmp");
+            wp_file.flush().expect("flush wallpaper.bmp");
+        }
     }
 
     if let Some(parent) = output.parent()
@@ -115,7 +129,6 @@ fn main() {
     file.set_len(IMAGE_SIZE_BYTES)
         .expect("failed to resize disk image");
 
-    // Write MBR with a single active EFI System Partition (type 0xEF) starting at LBA 2048.
     let mut mbr = [0u8; 512];
     let entry = &mut mbr[446..462];
     entry[0] = 0x80; // bootable / active
@@ -138,6 +151,6 @@ fn main() {
 
 fn print_usage() {
     eprintln!(
-        "Usage: builder --bootloader <path.efi> --kernel <kernel.elf> [--config <config.toml>] [--output <image.img>]"
+        "Usage: builder --bootloader <path.efi> --kernel <kernel.elf> [--config <config.toml>] [--wallpaper <wallpaper.bmp>] [--output <image.img>]"
     );
 }

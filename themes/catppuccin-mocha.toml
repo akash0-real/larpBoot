@@ -1,5 +1,5 @@
 # Catppuccin Mocha
-preset = "toy-night"
+preset = "larp-night"
 bg = "#11111B"
 panel_bg = "#1E1E2E"
 fg = "#CDD6F4"

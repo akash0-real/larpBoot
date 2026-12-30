@@ -1,16 +1,16 @@
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use eframe::egui::{self, Color32, CornerRadius, Pos2, Rect, Stroke, StrokeKind, Vec2};
 use fatfs::{FileSystem, FsOptions};
-use toyboot_common::{
-    Color, DEFAULT_EASTER_EGGS, EasterEggMode, NavBehavior, SelectionStyle, ThemePreset,
-    ToyBootConfig,
+use larpboot_common::{
+    Color, DEFAULT_EASTER_EGGS, EasterEggMode, LarpBootConfig, NavBehavior, SelectionStyle,
+    ThemePreset,
 };
 
 const PREVIEW_ENTRIES: &[(&str, &str)] = &[
-    ("Toy OS", "Boot \\EFI\\ToyBoot\\kernel.elf"),
+    ("larpOS", "Boot \\EFI\\LarpBoot\\kernel.elf"),
     ("Linux", "Detected EFI bootloader on ESP"),
     (
         "Windows Boot Manager",
@@ -37,27 +37,50 @@ enum PreviewMode {
 }
 
 struct CustomizerApp {
-    config: ToyBootConfig,
+    config: LarpBootConfig,
     custom_egg_input: String,
+    wallpaper_input: String,
     target_path: String,
     selected_idx: usize,
     preview_mode: PreviewMode,
     status: String,
 }
 
+fn default_user_config_path() -> Option<PathBuf> {
+    if let Ok(xdg) = std::env::var("XDG_CONFIG_HOME")
+        && !xdg.is_empty()
+    {
+        return Some(PathBuf::from(xdg).join("larpos").join("config.toml"));
+    }
+    std::env::var("HOME").ok().map(|h| {
+        PathBuf::from(h)
+            .join(".config")
+            .join("larpos")
+            .join("config.toml")
+    })
+}
+
 impl Default for CustomizerApp {
     fn default() -> Self {
-        let default_path = if Path::new("target/toyos-uefi.img").exists() {
-            "target/toyos-uefi.img".to_string()
-        } else if Path::new("/boot/efi/EFI/ToyBoot/config.toml").exists() {
-            "/boot/efi/EFI/ToyBoot/config.toml".to_string()
+        let user_cfg = default_user_config_path();
+        let default_path = if let Some(ref p) = user_cfg
+            && p.exists()
+        {
+            p.display().to_string()
+        } else if Path::new("target/larpos-uefi.img").exists() {
+            "target/larpos-uefi.img".to_string()
+        } else if Path::new("/boot/efi/EFI/LarpBoot/config.toml").exists() {
+            "/boot/efi/EFI/LarpBoot/config.toml".to_string()
+        } else if let Some(p) = user_cfg {
+            p.display().to_string()
         } else {
             "config.toml".to_string()
         };
 
         let mut app = Self {
-            config: ToyBootConfig::default(),
+            config: LarpBootConfig::default(),
             custom_egg_input: String::new(),
+            wallpaper_input: String::new(),
             target_path: default_path,
             selected_idx: 0,
             preview_mode: PreviewMode::BootMenu,
@@ -81,8 +104,9 @@ impl CustomizerApp {
 
         match result {
             Ok(text) => {
-                self.config = ToyBootConfig::parse(&text);
+                self.config = LarpBootConfig::parse(&text);
                 self.custom_egg_input = self.config.custom_easter_egg_str().to_string();
+                self.wallpaper_input = self.config.wallpaper_str().to_string();
                 self.status = format!("Loaded config from {}", self.target_path);
             }
             Err(err) => {
@@ -93,6 +117,7 @@ impl CustomizerApp {
 
     fn save_to_target(&mut self) {
         self.config.set_custom_easter_egg(&self.custom_egg_input);
+        self.config.set_wallpaper(&self.wallpaper_input);
         let mut buf = [0u8; 2048];
         let len = self.config.serialize(&mut buf);
         let bytes = &buf[..len];
@@ -119,7 +144,6 @@ impl CustomizerApp {
 impl eframe::App for CustomizerApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
-        // Let the user test Up/Down navigation directly in the live preview
         if self.preview_mode == PreviewMode::BootMenu && !ctx.egui_wants_keyboard_input() {
             if ctx.input(|i| i.key_pressed(egui::Key::ArrowUp)) {
                 self.selected_idx = move_idx(
@@ -141,10 +165,10 @@ impl eframe::App for CustomizerApp {
 
         egui::Panel::top("top_bar").show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.heading("ToyBoot Customizer");
+                ui.heading("LarpBoot Customizer");
                 ui.separator();
                 ui.label("Target (.toml or .img):");
-                ui.add(egui::TextEdit::singleline(&mut self.target_path).desired_width(280.0));
+                ui.add(egui::TextEdit::singleline(&mut self.target_path).desired_width(300.0));
                 if ui.button("Load").clicked() {
                     self.load_from_target();
                 }
@@ -152,9 +176,10 @@ impl eframe::App for CustomizerApp {
                     self.save_to_target();
                 }
                 if ui.button("Reset").clicked() {
-                    self.config = ToyBootConfig::default();
+                    self.config = LarpBootConfig::default();
                     self.custom_egg_input.clear();
-                    self.status = "Reset to Toy Night defaults.".to_string();
+                    self.wallpaper_input.clear();
+                    self.status = "Reset to Larp Night defaults.".to_string();
                 }
             });
         });
@@ -166,7 +191,7 @@ impl eframe::App for CustomizerApp {
         });
 
         egui::Panel::left("controls")
-            .default_size(320.0)
+            .default_size(330.0)
             .resizable(true)
             .show(ui, |ui| {
                 egui::ScrollArea::vertical().show(ui, |ui| {
@@ -190,6 +215,17 @@ impl eframe::App for CustomizerApp {
                     color_row(ui, "Accent", &mut self.config.accent);
                     color_row(ui, "Accent Text", &mut self.config.accent_fg);
                     color_row(ui, "Border", &mut self.config.border);
+
+                    ui.separator();
+                    ui.heading("Wallpaper (~/.config/larpos)");
+                    ui.add_space(4.0);
+                    ui.label("BMP filename on ESP (e.g. wallpaper.bmp):");
+                    if ui.text_edit_singleline(&mut self.wallpaper_input).changed() {
+                        self.config.set_wallpaper(&self.wallpaper_input);
+                    }
+                    let mut dim = self.config.wallpaper_dim as u32;
+                    ui.add(egui::Slider::new(&mut dim, 0..=90).text("Wallpaper dim %"));
+                    self.config.wallpaper_dim = dim as u8;
 
                     ui.separator();
                     ui.heading("Buttons & Interaction");
@@ -311,7 +347,7 @@ impl CustomizerApp {
         painter.text(
             Pos2::new(box_rect.center().x, box_rect.top() - 18.0),
             egui::Align2::CENTER_CENTER,
-            "ToyBoot v0.1  |  Toy OS Boot Manager",
+            "LarpBoot v0.1  |  larpOS Boot Manager",
             egui::FontId::monospace(15.0),
             to_color32(cfg.accent),
         );
@@ -463,7 +499,7 @@ impl CustomizerApp {
         painter.text(
             Pos2::new(x, y),
             egui::Align2::LEFT_CENTER,
-            "ToyBoot -> Toy OS",
+            "LarpBoot -> larpOS",
             egui::FontId::monospace(17.0),
             to_color32(cfg.accent),
         );
@@ -478,7 +514,7 @@ impl CustomizerApp {
         if cfg.show_kernel_logs {
             for line in [
                 "Mounted EFI System Partition",
-                "Loaded \\EFI\\ToyBoot\\kernel.elf",
+                "Loaded \\EFI\\LarpBoot\\kernel.elf",
             ] {
                 painter.text(
                     Pos2::new(x, y),
@@ -659,8 +695,8 @@ fn read_config_from_image(path: &Path) -> Result<String, String> {
         .map_err(|e| format!("Not a valid FAT32 image: {e}"))?;
     let mut cfg_file = fs
         .root_dir()
-        .open_file("EFI/ToyBoot/config.toml")
-        .map_err(|e| format!("EFI/ToyBoot/config.toml not found in image: {e}"))?;
+        .open_file("EFI/LarpBoot/config.toml")
+        .map_err(|e| format!("EFI/LarpBoot/config.toml not found in image: {e}"))?;
     let mut text = String::new();
     cfg_file
         .read_to_string(&mut text)
@@ -686,10 +722,10 @@ fn write_config_to_image(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let efi = root
         .create_dir("EFI")
         .map_err(|e| format!("Failed to access /EFI: {e}"))?;
-    let toyboot = efi
-        .create_dir("ToyBoot")
-        .map_err(|e| format!("Failed to access /EFI/ToyBoot: {e}"))?;
-    let mut cfg_file = toyboot
+    let larpboot = efi
+        .create_dir("LarpBoot")
+        .map_err(|e| format!("Failed to access /EFI/LarpBoot: {e}"))?;
+    let mut cfg_file = larpboot
         .create_file("config.toml")
         .map_err(|e| format!("Failed to create config.toml: {e}"))?;
     cfg_file
@@ -708,12 +744,12 @@ fn write_config_to_image(path: &Path, bytes: &[u8]) -> Result<(), String> {
 fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1060.0, 680.0])
+            .with_inner_size([1080.0, 700.0])
             .with_min_inner_size([860.0, 560.0]),
         ..Default::default()
     };
     eframe::run_native(
-        "ToyBoot Customizer",
+        "LarpBoot Customizer (larpOS)",
         options,
         Box::new(|_cc| Ok(Box::new(CustomizerApp::default()))),
     )

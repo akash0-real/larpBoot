@@ -2,13 +2,13 @@
 name = "customizer"
 version = "0.1.0"
 edition = "2024"
-description = "In-OS desktop companion app for customizing ToyBoot themes, interaction, and boot Easter eggs."
+description = "In-OS desktop companion app for customizing LarpBoot themes, wallpapers, interaction, and boot Easter eggs."
 
 [[bin]]
-name = "toyboot-customizer"
+name = "larpboot-customizer"
 path = "src/main.rs"
 
 [dependencies]
 eframe = "0.38"
 fatfs = "0.3.6"
-toyboot-common = { path = "../toyboot-common" }
+larpboot-common = { path = "../larpboot-common" }

@@ -15,4 +15,4 @@ show_border = true
 show_kernel_logs = true
 easter_egg_mode = "random"
 easter_egg_index = 0
-custom_easter_egg = "Booting Toy OS at plaid speed..."
+custom_easter_egg = "Booting larpOS at plaid speed..."

@@ -11,20 +11,23 @@ mod gfx;
 mod memtest;
 
 use alloc::format;
-use toyboot_common::{NavBehavior, SelectionStyle, ToyBootConfig};
+use larpboot_common::{LarpBootConfig, NavBehavior, SelectionStyle};
 use uefi::boot;
 use uefi::proto::console::gop::GraphicsOutput;
 use uefi::proto::console::text::{Input, Key, ScanCode};
 use uefi::{Status, entry};
 
-use crate::config_io::load_config;
+use crate::config_io::{load_config, load_wallpaper_bytes};
 use crate::customizer_ui::run_customizer;
-use crate::elf_loader::boot_toy_os;
+use crate::elf_loader::boot_larp_os;
 use crate::entries::{
     BootEntry, EntryAction, chainload_efi, discover_entries, reboot_to_uefi_settings,
 };
 use crate::gfx::Canvas;
 use crate::memtest::{run_memtest, wait_any_key};
+
+const POLL_INTERVAL_US: usize = 10_000; // 10ms polling -> snappy zero-lag input
+const TICKS_PER_SEC: u32 = 100;
 
 #[entry]
 fn main() -> Status {
@@ -45,6 +48,10 @@ fn main() -> Status {
     let mut canvas = Canvas::from_gop(&mut gop);
     drop(gop);
 
+    if let Some(bmp) = load_wallpaper_bytes(&config) {
+        canvas.load_wallpaper_bmp(&bmp, config.wallpaper_dim);
+    }
+
     let input_handle = match boot::get_handle_for_protocol::<Input>() {
         Ok(h) => h,
         Err(_) => return Status::UNSUPPORTED,
@@ -52,23 +59,34 @@ fn main() -> Status {
 
     let mut selected: usize = 0;
     let mut timeout_ticks: Option<u32> = if config.timeout_secs > 0 {
-        Some((config.timeout_secs as u32) * 20) // 50ms per tick
+        Some((config.timeout_secs as u32) * TICKS_PER_SEC)
     } else {
         None
     };
     let mut notice: Option<&'static str> = None;
+    let mut last_rendered_secs: Option<u32> = None;
+    let mut needs_redraw = true;
 
     loop {
-        let secs_left = timeout_ticks.map(|t| t.div_ceil(20));
-        render_menu(&mut canvas, &config, &entries, selected, secs_left, notice);
+        let secs_left = timeout_ticks.map(|t| t.div_ceil(TICKS_PER_SEC));
+        if secs_left != last_rendered_secs {
+            needs_redraw = true;
+            last_rendered_secs = secs_left;
+        }
+
+        if needs_redraw {
+            render_menu(&mut canvas, &config, &entries, selected, secs_left, notice);
+            needs_redraw = false;
+        }
 
         let key = boot::open_protocol_exclusive::<Input>(input_handle)
             .ok()
             .and_then(|mut input| input.read_key().ok().flatten());
 
         if let Some(key) = key {
-            timeout_ticks = None; // Any keypress cancels autoboot countdown
+            timeout_ticks = None;
             notice = None;
+            needs_redraw = true;
             match key {
                 Key::Special(ScanCode::UP) => {
                     selected = move_selection(selected, entries.len(), -1, config.nav_behavior);
@@ -92,12 +110,13 @@ fn main() -> Status {
             if *ticks == 0 {
                 timeout_ticks = None;
                 notice = execute_entry(&mut canvas, &mut config, &entries[selected]);
+                needs_redraw = true;
             } else {
                 *ticks -= 1;
             }
         }
 
-        boot::stall(50_000);
+        boot::stall(POLL_INTERVAL_US);
     }
 }
 
@@ -125,14 +144,14 @@ fn move_selection(current: usize, len: usize, delta: isize, nav: NavBehavior) ->
 
 fn execute_entry(
     canvas: &mut Canvas,
-    config: &mut ToyBootConfig,
+    config: &mut LarpBootConfig,
     entry: &BootEntry,
 ) -> Option<&'static str> {
     match entry.action {
-        EntryAction::BootToyOs => match boot_toy_os(canvas, config) {
+        EntryAction::BootLarpOs => match boot_larp_os(canvas, config) {
             Ok(_) => None,
             Err(msg) => {
-                show_error_screen(canvas, config, "Failed to boot Toy OS", msg);
+                show_error_screen(canvas, config, "Failed to boot larpOS", msg);
                 Some(msg)
             }
         },
@@ -162,24 +181,23 @@ fn execute_entry(
 
 fn render_menu(
     canvas: &mut Canvas,
-    config: &ToyBootConfig,
+    config: &LarpBootConfig,
     entries: &[BootEntry],
     selected: usize,
     secs_left: Option<u32>,
     notice: Option<&str>,
 ) {
-    canvas.clear(config.bg);
+    canvas.clear_background(config.bg);
 
     let box_w = canvas.width.saturating_sub(120).min(780);
     let box_h = canvas.height.saturating_sub(110).min(520);
     let bx = (canvas.width.saturating_sub(box_w)) / 2;
     let by = (canvas.height.saturating_sub(box_h)) / 2;
 
-    // Header title above box (classic GRUB feel)
     canvas.draw_text_centered(
         canvas.width / 2,
         by.saturating_sub(36),
-        "ToyBoot v0.1  |  Toy OS Boot Manager",
+        "LarpBoot v0.1  |  larpOS Boot Manager",
         2,
         config.accent,
     );
@@ -199,7 +217,6 @@ fn render_menu(
         let is_sel = idx == selected;
         let is_last = idx + 1 == entries.len();
 
-        // Subtle separator before "Customize your bootloader"
         if is_last {
             canvas.fill_rect(row_x, ry - 6, row_w, 1, config.border);
             ry += 6;
@@ -243,7 +260,6 @@ fn render_menu(
         ry += row_h + 8;
     }
 
-    // Footer hints & countdown
     let footer_y = by + box_h + 16;
     let hint = if let Some(msg) = notice {
         format!("Notice: {}", msg)
@@ -263,14 +279,14 @@ fn render_menu(
     canvas.present();
 }
 
-fn show_error_screen(canvas: &mut Canvas, config: &ToyBootConfig, title: &str, detail: &str) {
+fn show_error_screen(canvas: &mut Canvas, config: &LarpBootConfig, title: &str, detail: &str) {
     canvas.clear(config.bg);
-    canvas.draw_text(64, 80, title, 2, toyboot_common::Color::rgb(248, 81, 73));
+    canvas.draw_text(64, 80, title, 2, larpboot_common::Color::rgb(248, 81, 73));
     canvas.draw_text(64, 120, detail, 2, config.fg);
     canvas.draw_text(
         64,
         176,
-        "Press any key to return to ToyBoot menu...",
+        "Press any key to return to LarpBoot menu...",
         2,
         config.muted,
     );

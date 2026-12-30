@@ -1,5 +1,5 @@
-# Toy Night (default ToyBoot theme)
-preset = "toy-night"
+# Larp Night (default LarpBoot theme)
+preset = "larp-night"
 bg = "#0D1117"
 panel_bg = "#161B22"
 fg = "#E6EDF3"
@@ -16,3 +16,5 @@ show_kernel_logs = true
 easter_egg_mode = "random"
 easter_egg_index = 0
 custom_easter_egg = "Loading the greatness..."
+wallpaper = "wallpaper.bmp"
+wallpaper_dim = 35

@@ -1,7 +1,9 @@
 use core::fmt::{self, Write};
 
-pub const CONFIG_ESP_PATH: &str = "\\EFI\\ToyBoot\\config.toml";
+pub const CONFIG_ESP_PATH: &str = "\\EFI\\LarpBoot\\config.toml";
+pub const WALLPAPER_ESP_PATH: &str = "\\EFI\\LarpBoot\\wallpaper.bmp";
 pub const MAX_CUSTOM_MSG_LEN: usize = 72;
+pub const MAX_WALLPAPER_NAME_LEN: usize = 64;
 
 pub const DEFAULT_EASTER_EGGS: &[&str] = &[
     "Loading the greatness...",
@@ -10,7 +12,7 @@ pub const DEFAULT_EASTER_EGGS: &[&str] = &[
     "Politely asking the CPU to cooperate...",
     "Counting every byte twice...",
     "Warming up the framebuffer...",
-    "Booting Toy OS at plaid speed...",
+    "Booting larpOS at plaid speed...",
     "No bloatware found. Proceeding.",
 ];
 
@@ -196,7 +198,7 @@ impl EasterEggMode {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ThemePreset {
     ClassicGrub,
-    ToyNight,
+    LarpNight,
     CyberNeon,
     SolarAmber,
     MonoPaper,
@@ -204,7 +206,7 @@ pub enum ThemePreset {
 
 impl ThemePreset {
     pub const ALL: [Self; 5] = [
-        Self::ToyNight,
+        Self::LarpNight,
         Self::ClassicGrub,
         Self::CyberNeon,
         Self::SolarAmber,
@@ -214,7 +216,7 @@ impl ThemePreset {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::ClassicGrub => "classic-grub",
-            Self::ToyNight => "toy-night",
+            Self::LarpNight => "larp-night",
             Self::CyberNeon => "cyber-neon",
             Self::SolarAmber => "solar-amber",
             Self::MonoPaper => "mono-paper",
@@ -224,7 +226,7 @@ impl ThemePreset {
     pub const fn label(self) -> &'static str {
         match self {
             Self::ClassicGrub => "Classic GRUB",
-            Self::ToyNight => "Toy Night",
+            Self::LarpNight => "Larp Night",
             Self::CyberNeon => "Cyber Neon",
             Self::SolarAmber => "Solar Amber",
             Self::MonoPaper => "Mono Paper",
@@ -234,7 +236,7 @@ impl ThemePreset {
     pub fn parse(s: &str) -> Option<Self> {
         match s.trim().trim_matches('"') {
             "classic-grub" => Some(Self::ClassicGrub),
-            "toy-night" => Some(Self::ToyNight),
+            "larp-night" | "toy-night" => Some(Self::LarpNight),
             "cyber-neon" => Some(Self::CyberNeon),
             "solar-amber" => Some(Self::SolarAmber),
             "mono-paper" => Some(Self::MonoPaper),
@@ -244,18 +246,18 @@ impl ThemePreset {
 
     pub fn next(self) -> Self {
         match self {
-            Self::ToyNight => Self::ClassicGrub,
+            Self::LarpNight => Self::ClassicGrub,
             Self::ClassicGrub => Self::CyberNeon,
             Self::CyberNeon => Self::SolarAmber,
             Self::SolarAmber => Self::MonoPaper,
-            Self::MonoPaper => Self::ToyNight,
+            Self::MonoPaper => Self::LarpNight,
         }
     }
 
     pub fn prev(self) -> Self {
         match self {
-            Self::ToyNight => Self::MonoPaper,
-            Self::ClassicGrub => Self::ToyNight,
+            Self::LarpNight => Self::MonoPaper,
+            Self::ClassicGrub => Self::LarpNight,
             Self::CyberNeon => Self::ClassicGrub,
             Self::SolarAmber => Self::CyberNeon,
             Self::MonoPaper => Self::SolarAmber,
@@ -266,7 +268,7 @@ impl ThemePreset {
 /// Complete customizable bootloader configuration.
 /// Fixed-size, `no_std`, and safe to parse from untrusted disk input.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ToyBootConfig {
+pub struct LarpBootConfig {
     pub preset: ThemePreset,
     pub bg: Color,
     pub panel_bg: Color,
@@ -285,15 +287,18 @@ pub struct ToyBootConfig {
     pub easter_egg_index: u8,
     pub custom_easter_egg: [u8; MAX_CUSTOM_MSG_LEN],
     pub custom_easter_egg_len: usize,
+    pub wallpaper: [u8; MAX_WALLPAPER_NAME_LEN],
+    pub wallpaper_len: usize,
+    pub wallpaper_dim: u8,
 }
 
-impl Default for ToyBootConfig {
+impl Default for LarpBootConfig {
     fn default() -> Self {
-        Self::from_preset(ThemePreset::ToyNight)
+        Self::from_preset(ThemePreset::LarpNight)
     }
 }
 
-impl ToyBootConfig {
+impl LarpBootConfig {
     pub fn from_preset(preset: ThemePreset) -> Self {
         let mut cfg = Self {
             preset,
@@ -314,6 +319,9 @@ impl ToyBootConfig {
             easter_egg_index: 0,
             custom_easter_egg: [0; MAX_CUSTOM_MSG_LEN],
             custom_easter_egg_len: 0,
+            wallpaper: [0; MAX_WALLPAPER_NAME_LEN],
+            wallpaper_len: 0,
+            wallpaper_dim: 35,
         };
         cfg.apply_preset_colors(preset);
         cfg
@@ -332,7 +340,7 @@ impl ToyBootConfig {
                 self.border = Color::rgb(170, 170, 170);
                 self.selection_style = SelectionStyle::SolidBar;
             }
-            ThemePreset::ToyNight => {
+            ThemePreset::LarpNight => {
                 self.bg = Color::rgb(13, 17, 23);
                 self.panel_bg = Color::rgb(22, 27, 34);
                 self.fg = Color::rgb(230, 237, 243);
@@ -387,6 +395,20 @@ impl ToyBootConfig {
         self.custom_easter_egg = [0; MAX_CUSTOM_MSG_LEN];
         self.custom_easter_egg[..len].copy_from_slice(&bytes[..len]);
         self.custom_easter_egg_len = len;
+    }
+
+    pub fn wallpaper_str(&self) -> &str {
+        let len = self.wallpaper_len.min(MAX_WALLPAPER_NAME_LEN);
+        core::str::from_utf8(&self.wallpaper[..len]).unwrap_or("")
+    }
+
+    pub fn set_wallpaper(&mut self, name: &str) {
+        let trimmed = name.trim();
+        let bytes = trimmed.as_bytes();
+        let len = bytes.len().min(MAX_WALLPAPER_NAME_LEN);
+        self.wallpaper = [0; MAX_WALLPAPER_NAME_LEN];
+        self.wallpaper[..len].copy_from_slice(&bytes[..len]);
+        self.wallpaper_len = len;
     }
 
     /// Picks the Easter egg message for this boot based on mode and a seed (e.g., TSC / timer).
@@ -510,6 +532,14 @@ impl ToyBootConfig {
                 "custom_easter_egg" => {
                     cfg.set_custom_easter_egg(val.trim_matches('"'));
                 }
+                "wallpaper" => {
+                    cfg.set_wallpaper(val.trim_matches('"'));
+                }
+                "wallpaper_dim" => {
+                    if let Ok(n) = val.parse::<u8>() {
+                        cfg.wallpaper_dim = n.min(90);
+                    }
+                }
                 _ => {}
             }
         }
@@ -519,8 +549,11 @@ impl ToyBootConfig {
     /// Serializes the config into a fixed-size UTF-8 buffer without heap allocation.
     pub fn serialize(&self, out: &mut [u8]) -> usize {
         let mut w = SliceWriter { buf: out, pos: 0 };
-        let _ = writeln!(w, "# ToyBoot Configuration");
-        let _ = writeln!(w, "# Edit in-bootloader or with toyboot-customizer.");
+        let _ = writeln!(w, "# LarpBoot Configuration (larpOS)");
+        let _ = writeln!(
+            w,
+            "# Edit in ~/.config/larpos/config.toml, in-bootloader, or with larpboot-customizer."
+        );
         let _ = writeln!(w);
         let _ = writeln!(w, "preset = \"{}\"", self.preset.as_str());
         let _ = write_color(&mut w, "bg", self.bg);
@@ -543,6 +576,8 @@ impl ToyBootConfig {
             "custom_easter_egg = \"{}\"",
             self.custom_easter_egg_str()
         );
+        let _ = writeln!(w, "wallpaper = \"{}\"", self.wallpaper_str());
+        let _ = writeln!(w, "wallpaper_dim = {}", self.wallpaper_dim);
         w.pos
     }
 }
@@ -583,16 +618,18 @@ mod tests {
 
     #[test]
     fn roundtrip_config() {
-        let mut cfg = ToyBootConfig::from_preset(ThemePreset::CyberNeon);
+        let mut cfg = LarpBootConfig::from_preset(ThemePreset::CyberNeon);
         cfg.timeout_secs = 12;
         cfg.nav_behavior = NavBehavior::Clamp;
         cfg.easter_egg_mode = EasterEggMode::Sequential;
         cfg.set_custom_easter_egg("Loading the greatness...");
+        cfg.set_wallpaper("wallpaper.bmp");
+        cfg.wallpaper_dim = 45;
 
         let mut buf = [0u8; 2048];
         let len = cfg.serialize(&mut buf);
         let text = core::str::from_utf8(&buf[..len]).unwrap();
-        let parsed = ToyBootConfig::parse(text);
+        let parsed = LarpBootConfig::parse(text);
         assert_eq!(cfg, parsed);
     }
 
@@ -600,8 +637,8 @@ mod tests {
     fn malformed_config_never_panics() {
         let garbage =
             "???\nbg = not-a-color\ntimeout_secs = 999\nanimation_speed = 0\nunknown = 123\n";
-        let cfg = ToyBootConfig::parse(garbage);
-        assert_eq!(cfg.bg, ToyBootConfig::default().bg);
+        let cfg = LarpBootConfig::parse(garbage);
+        assert_eq!(cfg.bg, LarpBootConfig::default().bg);
         assert_eq!(cfg.timeout_secs, 8);
         assert_eq!(cfg.animation_speed, 1);
     }

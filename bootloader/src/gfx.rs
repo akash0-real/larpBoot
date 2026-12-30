@@ -1,7 +1,7 @@
 use alloc::vec;
 use alloc::vec::Vec;
 use font8x8::{BASIC_FONTS, UnicodeFonts};
-use toyboot_common::{Color, FramebufferInfo, PixelFormat, SelectionStyle};
+use larpboot_common::{Color, FramebufferInfo, PixelFormat, SelectionStyle};
 use uefi::proto::console::gop::{GraphicsOutput, PixelFormat as GopPixelFormat};
 
 pub struct Canvas {
@@ -12,6 +12,7 @@ pub struct Canvas {
     pub fb_addr: u64,
     pub fb_len: usize,
     backbuffer: Vec<u32>,
+    wallpaper_cache: Option<Vec<u32>>,
 }
 
 impl Canvas {
@@ -36,6 +37,7 @@ impl Canvas {
             fb_addr,
             fb_len,
             backbuffer: vec![0u32; stride * height],
+            wallpaper_cache: None,
         }
     }
 
@@ -55,6 +57,66 @@ impl Canvas {
         match self.pixel_format {
             PixelFormat::Rgb => (c.r as u32) | ((c.g as u32) << 8) | ((c.b as u32) << 16),
             _ => (c.b as u32) | ((c.g as u32) << 8) | ((c.r as u32) << 16),
+        }
+    }
+
+    /// Decodes a 24-bit or 32-bit uncompressed BMP once and caches it pre-scaled
+    /// to the GOP resolution so every redraw is an instant memory copy.
+    pub fn load_wallpaper_bmp(&mut self, bytes: &[u8], dim_percent: u8) -> bool {
+        if bytes.len() < 54 || &bytes[0..2] != b"BM" {
+            return false;
+        }
+        let data_offset = u32::from_le_bytes([bytes[10], bytes[11], bytes[12], bytes[13]]) as usize;
+        let bmp_w_i = i32::from_le_bytes([bytes[18], bytes[19], bytes[20], bytes[21]]);
+        let bmp_h_i = i32::from_le_bytes([bytes[22], bytes[23], bytes[24], bytes[25]]);
+        let bpp = u16::from_le_bytes([bytes[28], bytes[29]]);
+        let compression = u32::from_le_bytes([bytes[30], bytes[31], bytes[32], bytes[33]]);
+
+        if bmp_w_i <= 0 || bmp_h_i == 0 || (bpp != 24 && bpp != 32) || compression != 0 {
+            return false;
+        }
+
+        let bmp_w = bmp_w_i as usize;
+        let top_down = bmp_h_i < 0;
+        let bmp_h = bmp_h_i.unsigned_abs() as usize;
+        let bytes_per_px = (bpp / 8) as usize;
+        let row_stride = (bmp_w * bytes_per_px).div_ceil(4) * 4;
+
+        if data_offset + row_stride * bmp_h > bytes.len() {
+            return false;
+        }
+
+        let keep = 100u16.saturating_sub(dim_percent.min(90) as u16);
+        let mut cache = vec![0u32; self.stride * self.height];
+
+        for y in 0..self.height {
+            let src_y = (y * bmp_h) / self.height;
+            let bmp_row = if top_down { src_y } else { bmp_h - 1 - src_y };
+            let row_base = data_offset + bmp_row * row_stride;
+
+            for x in 0..self.width {
+                let src_x = (x * bmp_w) / self.width;
+                let px_off = row_base + src_x * bytes_per_px;
+                let b = ((bytes[px_off] as u16 * keep) / 100) as u8;
+                let g = ((bytes[px_off + 1] as u16 * keep) / 100) as u8;
+                let r = ((bytes[px_off + 2] as u16 * keep) / 100) as u8;
+                cache[y * self.stride + x] = self.pack(Color::rgb(r, g, b));
+            }
+        }
+
+        self.wallpaper_cache = Some(cache);
+        true
+    }
+
+    pub fn has_wallpaper(&self) -> bool {
+        self.wallpaper_cache.is_some()
+    }
+
+    pub fn clear_background(&mut self, fallback: Color) {
+        if let Some(ref cache) = self.wallpaper_cache {
+            self.backbuffer.copy_from_slice(cache);
+        } else {
+            self.clear(fallback);
         }
     }
 

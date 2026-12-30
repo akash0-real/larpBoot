@@ -7,8 +7,8 @@ use uefi::{CStr16, CString16, Status, cstr16};
 use crate::config_io::esp_file_exists;
 
 const LINUX_CANDIDATES: &[&str] = &[
-    "\\EFI\\ubuntu\\grubx64.efi",
     "\\EFI\\arch\\grubx64.efi",
+    "\\EFI\\ubuntu\\grubx64.efi",
     "\\EFI\\fedora\\grubx64.efi",
     "\\EFI\\debian\\grubx64.efi",
     "\\EFI\\systemd\\systemd-bootx64.efi",
@@ -19,7 +19,7 @@ const WINDOWS_EFI: &str = "\\EFI\\Microsoft\\Boot\\bootmgfw.efi";
 
 #[derive(Clone, Debug)]
 pub enum EntryAction {
-    BootToyOs,
+    BootLarpOs,
     ChainloadEfi { path: &'static str, detected: bool },
     MemoryTest,
     UefiSettings,
@@ -43,9 +43,9 @@ pub fn discover_entries() -> Vec<BootEntry> {
 
     alloc::vec![
         BootEntry {
-            title: "Toy OS",
-            subtitle: "Boot \\EFI\\ToyBoot\\kernel.elf",
-            action: EntryAction::BootToyOs,
+            title: "larpOS",
+            subtitle: "Boot \\EFI\\LarpBoot\\kernel.elf",
+            action: EntryAction::BootLarpOs,
         },
         BootEntry {
             title: "Linux",
