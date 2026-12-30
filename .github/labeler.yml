@@ -1,0 +1,40 @@
+bootloader:
+  - changed-files:
+      - any-glob-to-any-file:
+          - "bootloader/**"
+          - "toyboot-common/**"
+
+kernel:
+  - changed-files:
+      - any-glob-to-any-file:
+          - "kernel/**"
+
+builder:
+  - changed-files:
+      - any-glob-to-any-file:
+          - "builder/**"
+          - "run.sh"
+
+customizer:
+  - changed-files:
+      - any-glob-to-any-file:
+          - "customizer/**"
+
+ci:
+  - changed-files:
+      - any-glob-to-any-file:
+          - ".github/workflows/**"
+          - ".github/dependabot.yml"
+          - "release-please-config.json"
+
+security:
+  - changed-files:
+      - any-glob-to-any-file:
+          - ".github/workflows/security.yml"
+          - ".github/SECURITY.md"
+          - ".github/CODEOWNERS"
+
+documentation:
+  - changed-files:
+      - any-glob-to-any-file:
+          - "**/*.md"
