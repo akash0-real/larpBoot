@@ -1,0 +1,143 @@
+use std::fs::{self, OpenOptions};
+use std::io::{Cursor, Seek, SeekFrom, Write};
+use std::path::PathBuf;
+
+use fatfs::{FatType, FileSystem, FormatVolumeOptions, FsOptions};
+use toyboot_common::ToyBootConfig;
+
+const SECTOR_SIZE: u64 = 512;
+const PART_START_LBA: u32 = 2048; // 1 MiB alignment
+const PART_SECTORS: u32 = 129_024; // ~63 MiB FAT32 EFI System Partition
+const IMAGE_SIZE_BYTES: u64 = (PART_START_LBA as u64 + PART_SECTORS as u64) * SECTOR_SIZE;
+
+fn main() {
+    let mut bootloader_path: Option<PathBuf> = None;
+    let mut kernel_path: Option<PathBuf> = None;
+    let mut output_path: Option<PathBuf> = None;
+    let mut config_path: Option<PathBuf> = None;
+
+    let mut args = std::env::args().skip(1);
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--bootloader" => bootloader_path = args.next().map(PathBuf::from),
+            "--kernel" => kernel_path = args.next().map(PathBuf::from),
+            "--output" => output_path = args.next().map(PathBuf::from),
+            "--config" => config_path = args.next().map(PathBuf::from),
+            other => {
+                eprintln!("Unknown argument: {other}");
+                print_usage();
+                std::process::exit(1);
+            }
+        }
+    }
+
+    let bootloader = bootloader_path.unwrap_or_else(|| {
+        print_usage();
+        std::process::exit(1);
+    });
+    let kernel = kernel_path.unwrap_or_else(|| {
+        print_usage();
+        std::process::exit(1);
+    });
+    let output = output_path.unwrap_or_else(|| PathBuf::from("target/toyos-uefi.img"));
+
+    let bootloader_bytes = fs::read(&bootloader)
+        .unwrap_or_else(|e| panic!("failed to read bootloader {}: {e}", bootloader.display()));
+    let kernel_bytes = fs::read(&kernel)
+        .unwrap_or_else(|e| panic!("failed to read kernel {}: {e}", kernel.display()));
+
+    let config_bytes = if let Some(cfg_p) = config_path {
+        fs::read(&cfg_p)
+            .unwrap_or_else(|e| panic!("failed to read config {}: {e}", cfg_p.display()))
+    } else {
+        let mut buf = [0u8; 2048];
+        let len = ToyBootConfig::default().serialize(&mut buf);
+        buf[..len].to_vec()
+    };
+
+    // Build the FAT32 EFI System Partition in memory first, then write into the MBR-partitioned image.
+    let part_size = (PART_SECTORS as usize) * (SECTOR_SIZE as usize);
+    let mut part_buf = vec![0u8; part_size];
+    {
+        let mut cursor = Cursor::new(&mut part_buf[..]);
+        let format_opts = FormatVolumeOptions::new()
+            .fat_type(FatType::Fat32)
+            .volume_label(*b"TOYOS_ESP  ");
+        fatfs::format_volume(&mut cursor, format_opts).expect("failed to format FAT32 partition");
+
+        cursor.seek(SeekFrom::Start(0)).expect("seek failed");
+        let fs = FileSystem::new(cursor, FsOptions::new()).expect("failed to mount FAT32");
+        let root = fs.root_dir();
+
+        let efi_dir = root.create_dir("EFI").expect("create /EFI");
+        let boot_dir = efi_dir.create_dir("BOOT").expect("create /EFI/BOOT");
+        let toyboot_dir = efi_dir.create_dir("ToyBoot").expect("create /EFI/ToyBoot");
+
+        let mut bootx64 = boot_dir
+            .create_file("BOOTX64.EFI")
+            .expect("create BOOTX64.EFI");
+        bootx64
+            .write_all(&bootloader_bytes)
+            .expect("write BOOTX64.EFI");
+        bootx64.flush().expect("flush BOOTX64.EFI");
+
+        let mut kernel_file = toyboot_dir
+            .create_file("kernel.elf")
+            .expect("create kernel.elf");
+        kernel_file
+            .write_all(&kernel_bytes)
+            .expect("write kernel.elf");
+        kernel_file.flush().expect("flush kernel.elf");
+
+        let mut cfg_file = toyboot_dir
+            .create_file("config.toml")
+            .expect("create config.toml");
+        cfg_file
+            .write_all(&config_bytes)
+            .expect("write config.toml");
+        cfg_file.flush().expect("flush config.toml");
+    }
+
+    if let Some(parent) = output.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        fs::create_dir_all(parent).expect("failed to create output directory");
+    }
+
+    let mut file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .open(&output)
+        .unwrap_or_else(|e| panic!("failed to create image {}: {e}", output.display()));
+
+    file.set_len(IMAGE_SIZE_BYTES)
+        .expect("failed to resize disk image");
+
+    // Write MBR with a single active EFI System Partition (type 0xEF) starting at LBA 2048.
+    let mut mbr = [0u8; 512];
+    let entry = &mut mbr[446..462];
+    entry[0] = 0x80; // bootable / active
+    entry[4] = 0xEF; // EFI System Partition
+    entry[8..12].copy_from_slice(&PART_START_LBA.to_le_bytes());
+    entry[12..16].copy_from_slice(&PART_SECTORS.to_le_bytes());
+    mbr[510] = 0x55;
+    mbr[511] = 0xAA;
+
+    file.seek(SeekFrom::Start(0)).expect("seek mbr");
+    file.write_all(&mbr).expect("write mbr");
+
+    file.seek(SeekFrom::Start(PART_START_LBA as u64 * SECTOR_SIZE))
+        .expect("seek partition");
+    file.write_all(&part_buf).expect("write FAT32 partition");
+    file.flush().expect("flush disk image");
+
+    println!("Built UEFI disk image: {}", output.display());
+}
+
+fn print_usage() {
+    eprintln!(
+        "Usage: builder --bootloader <path.efi> --kernel <kernel.elf> [--config <config.toml>] [--output <image.img>]"
+    );
+}

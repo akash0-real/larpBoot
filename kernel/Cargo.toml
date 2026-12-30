@@ -1,0 +1,14 @@
+[package]
+name = "kernel"
+version = "0.1.0"
+edition = "2024"
+description = "Freestanding x86_64 kernel for Toy OS booted via ToyBoot."
+
+[dependencies]
+toyboot-common = { path = "../toyboot-common" }
+font8x8 = { version = "0.3.1", default-features = false, features = ["unicode"] }
+
+[[bin]]
+name = "kernel"
+test = false
+bench = false
