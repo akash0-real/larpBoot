@@ -1,0 +1,18 @@
+# Tokyo Night
+preset = "toy-night"
+bg = "#16161E"
+panel_bg = "#1A1B26"
+fg = "#C0CAF5"
+muted = "#787C99"
+accent = "#7AA2F7"
+accent_fg = "#16161E"
+border = "#414868"
+selection_style = "outline-glow"
+nav_behavior = "wrap"
+timeout_secs = 8
+animation_speed = 3
+show_border = true
+show_kernel_logs = true
+easter_egg_mode = "random"
+easter_egg_index = 0
+custom_easter_egg = "No bloatware found. Proceeding."

@@ -1,0 +1,18 @@
+# Solar Amber
+preset = "solar-amber"
+bg = "#18120C"
+panel_bg = "#241B12"
+fg = "#FCECD0"
+muted = "#BA9A72"
+accent = "#FFA826"
+accent_fg = "#18120C"
+border = "#704E26"
+selection_style = "underline"
+nav_behavior = "wrap"
+timeout_secs = 8
+animation_speed = 3
+show_border = true
+show_kernel_logs = true
+easter_egg_mode = "random"
+easter_egg_index = 0
+custom_easter_egg = "Counting every byte twice..."

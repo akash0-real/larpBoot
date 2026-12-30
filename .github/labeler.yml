@@ -20,6 +20,11 @@ customizer:
       - any-glob-to-any-file:
           - "customizer/**"
 
+themes:
+  - changed-files:
+      - any-glob-to-any-file:
+          - "themes/**"
+
 ci:
   - changed-files:
       - any-glob-to-any-file:
