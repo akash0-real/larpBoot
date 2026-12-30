@@ -107,14 +107,17 @@ pub fn run_memtest(canvas: &mut Canvas, config: &ToyBootConfig) {
 }
 
 pub fn wait_any_key() {
-    if let Ok(mut input) =
-        boot::open_protocol_exclusive::<Input>(boot::get_handle_for_protocol::<Input>().unwrap())
-    {
-        loop {
-            if let Ok(Some(_)) = input.read_key() {
-                break;
-            }
-            boot::stall(15_000);
+    let Ok(handle) = boot::get_handle_for_protocol::<Input>() else {
+        return;
+    };
+    loop {
+        let pressed = boot::open_protocol_exclusive::<Input>(handle)
+            .ok()
+            .and_then(|mut input| input.read_key().ok().flatten())
+            .is_some();
+        if pressed {
+            break;
         }
+        boot::stall(15_000);
     }
 }
