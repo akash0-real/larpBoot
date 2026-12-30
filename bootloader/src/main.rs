@@ -62,9 +62,11 @@ fn main() -> Status {
         let secs_left = timeout_ticks.map(|t| t.div_ceil(20));
         render_menu(&mut canvas, &config, &entries, selected, secs_left, notice);
 
-        if let Ok(mut input) = boot::open_protocol_exclusive::<Input>(input_handle)
-            && let Ok(Some(key)) = input.read_key()
-        {
+        let key = boot::open_protocol_exclusive::<Input>(input_handle)
+            .ok()
+            .and_then(|mut input| input.read_key().ok().flatten());
+
+        if let Some(key) = key {
             timeout_ticks = None; // Any keypress cancels autoboot countdown
             notice = None;
             match key {
