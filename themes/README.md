@@ -1,12 +1,12 @@
-# ToyBoot Themes & Customization (`themes/`)
+# LarpBoot Themes & `~/.config/larpos/` Ricing
 
-Every `.toml` file in this folder is a drop-in ToyBoot configuration you can boot in QEMU, edit in `toyboot-customizer`, or install directly onto your EFI System Partition (`/boot/efi/EFI/ToyBoot/config.toml`).
+Every `.toml` file in this folder is a drop-in LarpBoot configuration you can boot in QEMU, copy into `~/.config/larpos/config.toml`, edit in `larpboot-customizer`, or install onto `/boot/efi/EFI/LarpBoot/config.toml`.
 
 ## Included Themes
 
 | File | Vibe | Selection Style |
 | --- | --- | --- |
-| `toy-night.toml` | Default dark slate + sky blue | `pill` |
+| `larp-night.toml` | Default dark slate + sky blue | `pill` |
 | `classic-grub.toml` | Classic monochrome GRUB | `solid-bar` |
 | `cyber-neon.toml` | Deep indigo + cyber mint glow | `outline-glow` |
 | `gruvbox-dark.toml` | Retro warm Gruvbox palette | `solid-bar` |
@@ -15,37 +15,34 @@ Every `.toml` file in this folder is a drop-in ToyBoot configuration you can boo
 | `nord.toml` | Arctic frost + polar blue | `underline` |
 | `solar-amber.toml` | Warm amber CRT terminal | `underline` |
 
-## Try Any Theme in QEMU
+## Arch-Style `~/.config/larpos/` Workflow
 
-```bash
-./run.sh --theme themes/catppuccin-mocha.toml
-```
-
-Or use the desktop customizer to tweak a theme live with a preview:
-
-```bash
-cargo run -p customizer
-```
-
-Set the target path in the top bar to `themes/my-theme.toml` (or `target/toyos-uefi.img`) and click **Save**.
-
-## Install a Theme on Real Hardware
-
-Copy any theme file over your ESP config:
-
-```bash
-sudo cp themes/tokyo-night.toml /boot/efi/EFI/ToyBoot/config.toml
-```
-
-## Create & Contribute Your Own Theme
-
-1. Copy any existing file:
+1. Initialize your personal config folder:
    ```bash
-   cp themes/toy-night.toml themes/my-theme.toml
+   ./run.sh --init-config
    ```
-2. Edit colors (`#RRGGBB`), `selection_style` (`solid-bar`, `pill`, `underline`, `outline-glow`), `nav_behavior` (`wrap`, `clamp`), `timeout_secs` (`0`–`60`), `animation_speed` (`1`–`5`), `show_border`, `show_kernel_logs`, `easter_egg_mode` (`random`, `sequential`, `off`), and `custom_easter_egg`.
-3. Test it live:
+2. Copy any theme you like into `~/.config/larpos/config.toml`:
    ```bash
-   ./run.sh --theme themes/my-theme.toml
+   cp themes/catppuccin-mocha.toml ~/.config/larpos/config.toml
    ```
-4. Open a PR adding `themes/my-theme.toml`. Unknown keys or bad values are safely ignored by ToyBoot's parser, so a broken theme can never brick a machine.
+3. Add a wallpaper (24-bit or 32-bit uncompressed BMP):
+   ```bash
+   ffmpeg -i ~/Pictures/wallpaper.png ~/.config/larpos/wallpaper.bmp
+   ```
+4. Boot it in QEMU (automatically loads `~/.config/larpos/`):
+   ```bash
+   ./run.sh
+   ```
+
+Or test any theme/wallpaper directly on the CLI without touching `~/.config/larpos/`:
+
+```bash
+./run.sh --theme themes/tokyo-night.toml --wallpaper ~/Pictures/wall.bmp
+```
+
+## Contributing a Theme
+
+1. Copy an existing theme (`cp themes/larp-night.toml themes/my-theme.toml`).
+2. Customize colors, `selection_style`, `nav_behavior`, `wallpaper_dim`, and `custom_easter_egg`.
+3. Test with `./run.sh --theme themes/my-theme.toml`.
+4. Open a PR adding `themes/my-theme.toml`.

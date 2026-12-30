@@ -2,7 +2,7 @@
 name = "bootloader"
 version = "0.1.0"
 edition = "2024"
-description = "ToyBoot customizable UEFI bootloader for Toy OS."
+description = "LarpBoot customizable UEFI bootloader for larpOS."
 
 [[bin]]
 name = "bootloader"
@@ -10,6 +10,6 @@ test = false
 bench = false
 
 [dependencies]
-toyboot-common = { path = "../toyboot-common" }
+larpboot-common = { path = "../larpboot-common" }
 uefi = { version = "0.35", features = ["alloc", "global_allocator", "panic_handler"] }
 font8x8 = { version = "0.3.1", default-features = false, features = ["unicode"] }

@@ -6,12 +6,12 @@
   "include-component-in-tag": false,
   "packages": {
     ".": {
-      "package-name": "toyos",
+      "package-name": "larpos",
       "changelog-path": "CHANGELOG.md",
       "extra-files": [
         {
           "type": "toml",
-          "path": "toyboot-common/Cargo.toml",
+          "path": "larpboot-common/Cargo.toml",
           "jsonpath": "$.package.version"
         },
         {

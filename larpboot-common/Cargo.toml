@@ -1,0 +1,9 @@
+[package]
+name = "larpboot-common"
+version = "0.1.0"
+edition = "2024"
+description = "Shared BootInfo ABI and crash-proof theme/wallpaper configuration for larpOS bootloader, kernel, and customizer."
+
+[features]
+default = []
+std = []

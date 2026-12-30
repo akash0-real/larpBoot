@@ -1,7 +1,7 @@
 use crate::config::Color;
 
-/// Magic value identifying a valid ToyBoot handoff structure ("TOYBOOT1").
-pub const TOYBOOT_MAGIC: u64 = 0x544F_5942_4F4F_5431;
+/// Magic value identifying a valid LarpBoot handoff structure ("LARPOS01").
+pub const LARPBOOT_MAGIC: u64 = 0x4C41_5250_4F53_3031;
 
 #[repr(u32)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,7 +41,7 @@ pub struct MemoryRegion {
     pub kind: MemoryKind,
 }
 
-/// Structure passed from `toyboot` to `kernel_main(boot_info: &'static BootInfo) -> !`.
+/// Structure passed from `larpboot` to `kernel` (`_start(boot_info: &'static BootInfo) -> !`).
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
 pub struct BootInfo {

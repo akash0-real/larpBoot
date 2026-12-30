@@ -2,7 +2,7 @@ bootloader:
   - changed-files:
       - any-glob-to-any-file:
           - "bootloader/**"
-          - "toyboot-common/**"
+          - "larpboot-common/**"
 
 kernel:
   - changed-files:

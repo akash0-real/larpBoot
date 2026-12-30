@@ -7,4 +7,5 @@
 /kernel/ @akash0-real
 /builder/ @akash0-real
 /customizer/ @akash0-real
-/toyboot-common/ @akash0-real
+/larpboot-common/ @akash0-real
+/themes/ @akash0-real

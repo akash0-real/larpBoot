@@ -1,37 +1,57 @@
+use alloc::format;
 use alloc::vec::Vec;
-use toyboot_common::ToyBootConfig;
+use larpboot_common::{CONFIG_ESP_PATH, LarpBootConfig, WALLPAPER_ESP_PATH};
 use uefi::boot;
 use uefi::fs::{FileSystem, Path};
 use uefi::proto::media::fs::SimpleFileSystem;
 
-const CONFIG_DIR: &str = "\\EFI\\ToyBoot";
-const CONFIG_FILE: &str = "\\EFI\\ToyBoot\\config.toml";
+const CONFIG_DIR: &str = "\\EFI\\LarpBoot";
 
 fn open_esp_fs() -> Option<FileSystem> {
     let sfs = boot::get_image_file_system(boot::image_handle()).ok()?;
     Some(FileSystem::new(sfs))
 }
 
-/// Loads `\EFI\ToyBoot\config.toml` from the EFI System Partition.
-/// Falls back to `ToyBootConfig::default()` if the file is missing or unreadable.
-pub fn load_config() -> ToyBootConfig {
+/// Loads `\EFI\LarpBoot\config.toml` from the EFI System Partition.
+/// Falls back to `LarpBootConfig::default()` if the file is missing or unreadable.
+pub fn load_config() -> LarpBootConfig {
     let Some(mut fs) = open_esp_fs() else {
-        return ToyBootConfig::default();
+        return LarpBootConfig::default();
     };
-    let Ok(bytes) = fs.read(Path::new(&uefi::CString16::try_from(CONFIG_FILE).unwrap())) else {
-        return ToyBootConfig::default();
+    let Ok(cstr) = uefi::CString16::try_from(CONFIG_ESP_PATH) else {
+        return LarpBootConfig::default();
+    };
+    let Ok(bytes) = fs.read(Path::new(&cstr)) else {
+        return LarpBootConfig::default();
     };
     match core::str::from_utf8(&bytes) {
-        Ok(text) => ToyBootConfig::parse(text),
-        Err(_) => ToyBootConfig::default(),
+        Ok(text) => LarpBootConfig::parse(text),
+        Err(_) => LarpBootConfig::default(),
     }
 }
 
-/// Saves `config` back to `\EFI\ToyBoot\config.toml` on the EFI System Partition.
-pub fn save_config(config: &ToyBootConfig) -> Result<(), &'static str> {
+/// Loads the configured wallpaper BMP from `\EFI\LarpBoot\<name>` (or `\EFI\LarpBoot\wallpaper.bmp`).
+pub fn load_wallpaper_bytes(config: &LarpBootConfig) -> Option<Vec<u8>> {
+    let name = config.wallpaper_str();
+    if !name.is_empty() {
+        let path = if name.starts_with('\\') {
+            alloc::string::String::from(name)
+        } else {
+            format!("{}\\{}", CONFIG_DIR, name)
+        };
+        if let Ok(bytes) = read_esp_file(&path) {
+            return Some(bytes);
+        }
+    }
+    read_esp_file(WALLPAPER_ESP_PATH).ok()
+}
+
+/// Saves `config` back to `\EFI\LarpBoot\config.toml` on the EFI System Partition.
+pub fn save_config(config: &LarpBootConfig) -> Result<(), &'static str> {
     let mut fs = open_esp_fs().ok_or("ESP filesystem unavailable")?;
     let dir_cstr = uefi::CString16::try_from(CONFIG_DIR).map_err(|_| "Invalid config dir path")?;
-    let file_cstr = uefi::CString16::try_from(CONFIG_FILE).map_err(|_| "Invalid config path")?;
+    let file_cstr =
+        uefi::CString16::try_from(CONFIG_ESP_PATH).map_err(|_| "Invalid config path")?;
 
     let _ = fs.create_dir_all(Path::new(&dir_cstr));
 
@@ -49,7 +69,7 @@ pub fn read_esp_file(path: &str) -> Result<Vec<u8>, &'static str> {
         .map_err(|_| "File not found on ESP")
 }
 
-/// Checks whether a file exists on the boot ESP (or any mounted SimpleFileSystem handle).
+/// Checks whether a file exists on any mounted SimpleFileSystem handle.
 pub fn esp_file_exists(path: &str) -> bool {
     let Ok(cstr) = uefi::CString16::try_from(path) else {
         return false;

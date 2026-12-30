@@ -1,5 +1,5 @@
 use alloc::format;
-use toyboot_common::{Color, SelectionStyle, ToyBootConfig};
+use larpboot_common::{Color, LarpBootConfig, SelectionStyle};
 use uefi::boot;
 use uefi::proto::console::text::{Input, Key, ScanCode};
 
@@ -28,8 +28,8 @@ const TIMEOUT_OPTIONS: &[u8] = &[0, 3, 5, 8, 15, 30];
 const FIELD_COUNT: usize = 9;
 
 /// Opens the live in-bootloader customizer UI.
-/// Changes take effect immediately in the preview; pressing `S` persists them to `\EFI\ToyBoot\config.toml`.
-pub fn run_customizer(canvas: &mut Canvas, config: &mut ToyBootConfig) {
+/// Redraws strictly on keypress so navigation is instant and lag-free.
+pub fn run_customizer(canvas: &mut Canvas, config: &mut LarpBootConfig) {
     let mut selected: usize = 0;
     let mut status_msg: &str = "Use Arrows to edit | S: Save to ESP | R: Reset | Esc: Back";
 
@@ -54,29 +54,29 @@ pub fn run_customizer(canvas: &mut Canvas, config: &mut ToyBootConfig) {
             }
             Key::Special(ScanCode::LEFT) => {
                 adjust_field(config, selected, false);
-                status_msg = "Unsaved changes — press S to save to \\EFI\\ToyBoot\\config.toml";
+                status_msg = "Unsaved changes - press S to save to \\EFI\\LarpBoot\\config.toml";
             }
             Key::Special(ScanCode::RIGHT) => {
                 adjust_field(config, selected, true);
-                status_msg = "Unsaved changes — press S to save to \\EFI\\ToyBoot\\config.toml";
+                status_msg = "Unsaved changes - press S to save to \\EFI\\LarpBoot\\config.toml";
             }
             Key::Special(ScanCode::ESCAPE) => break,
             Key::Printable(ch) => {
                 let c = char::from(ch);
                 match c {
                     's' | 'S' => match save_config(config) {
-                        Ok(()) => status_msg = "Saved to \\EFI\\ToyBoot\\config.toml!",
+                        Ok(()) => status_msg = "Saved to \\EFI\\LarpBoot\\config.toml!",
                         Err(e) => status_msg = e,
                     },
                     'r' | 'R' => {
-                        *config = ToyBootConfig::default();
-                        status_msg = "Reset to Toy Night defaults (press S to save)";
+                        *config = LarpBootConfig::default();
+                        status_msg = "Reset to Larp Night defaults (press S to save)";
                     }
                     'q' | 'Q' => break,
                     '\r' | '\n' | ' ' => {
                         adjust_field(config, selected, true);
                         status_msg =
-                            "Unsaved changes — press S to save to \\EFI\\ToyBoot\\config.toml";
+                            "Unsaved changes - press S to save to \\EFI\\LarpBoot\\config.toml";
                     }
                     _ => {}
                 }
@@ -86,7 +86,7 @@ pub fn run_customizer(canvas: &mut Canvas, config: &mut ToyBootConfig) {
     }
 }
 
-fn adjust_field(config: &mut ToyBootConfig, field: usize, forward: bool) {
+fn adjust_field(config: &mut LarpBootConfig, field: usize, forward: bool) {
     match field {
         0 => {
             let next = if forward {
@@ -161,11 +161,11 @@ fn adjust_field(config: &mut ToyBootConfig, field: usize, forward: bool) {
 
 fn render_customizer(
     canvas: &mut Canvas,
-    config: &ToyBootConfig,
+    config: &LarpBootConfig,
     selected: usize,
     status_msg: &str,
 ) {
-    canvas.clear(config.bg);
+    canvas.clear_background(config.bg);
 
     let margin = 36;
     let total_w = canvas.width.saturating_sub(margin * 2);
@@ -181,7 +181,7 @@ fn render_customizer(
     canvas.draw_text(
         bx + 24,
         by + 20,
-        "Customize Your Bootloader",
+        "Customize Your Bootloader (larpOS)",
         2,
         config.accent,
     );
@@ -281,7 +281,6 @@ fn render_customizer(
         canvas.draw_text(val_x, ry + 9, val, 2, val_color);
     }
 
-    // Color swatch preview strip
     let swatch_y = start_y + FIELD_COUNT * (row_h + 6) + 12;
     if swatch_y + 44 < by + total_h - 36 {
         canvas.draw_text(row_x, swatch_y, "Live Swatch:", 1, config.muted);
@@ -291,9 +290,14 @@ fn render_customizer(
         canvas.draw_rect(row_x + 144, swatch_y - 2, 24, 14, 1, config.border);
         canvas.fill_rect(row_x + 178, swatch_y - 2, 24, 14, config.accent);
         canvas.fill_rect(row_x + 212, swatch_y - 2, 24, 14, config.fg);
+        let wp_status = if canvas.has_wallpaper() {
+            "Wallpaper: Active"
+        } else {
+            "Wallpaper: None (~/.config/larpos/wallpaper.bmp)"
+        };
+        canvas.draw_text(row_x + 256, swatch_y, wp_status, 1, config.muted);
     }
 
-    // Footer status bar
     let foot_y = by + total_h - 34;
     canvas.fill_rect(
         bx + 24,
@@ -309,11 +313,12 @@ fn render_customizer(
 
 fn read_key_blocking(input_handle: uefi::Handle) -> Key {
     loop {
-        if let Ok(mut input) = boot::open_protocol_exclusive::<Input>(input_handle)
-            && let Ok(Some(key)) = input.read_key()
-        {
-            return key;
+        let key = boot::open_protocol_exclusive::<Input>(input_handle)
+            .ok()
+            .and_then(|mut input| input.read_key().ok().flatten());
+        if let Some(k) = key {
+            return k;
         }
-        boot::stall(15_000);
+        boot::stall(10_000);
     }
 }

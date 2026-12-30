@@ -5,22 +5,22 @@ use core::arch::asm;
 use core::fmt::{self, Write};
 use core::panic::PanicInfo;
 use font8x8::{BASIC_FONTS, UnicodeFonts};
-use toyboot_common::{BootInfo, Color, FramebufferInfo, PixelFormat, TOYBOOT_MAGIC};
+use larpboot_common::{BootInfo, Color, FramebufferInfo, LARPBOOT_MAGIC, PixelFormat};
 
 #[unsafe(no_mangle)]
 pub extern "sysv64" fn _start(boot_info: &'static BootInfo) -> ! {
     serial_init();
 
-    if boot_info.magic != TOYBOOT_MAGIC {
-        serial_println("[ToyOS] ERROR: invalid BootInfo magic");
+    if boot_info.magic != LARPBOOT_MAGIC {
+        serial_println("[larpOS] ERROR: invalid BootInfo magic");
         hlt_loop();
     }
 
     let usable_mb = boot_info.total_usable_bytes / (1024 * 1024);
-    serial_println("[ToyOS] Kernel booted via ToyBoot!");
+    serial_println("[larpOS] Kernel booted via LarpBoot!");
     let _ = writeln!(
         SerialPort,
-        "[ToyOS] Framebuffer: {}x{} | Usable RAM: {} MiB | Regions: {}",
+        "[larpOS] Framebuffer: {}x{} | Usable RAM: {} MiB | Regions: {}",
         boot_info.framebuffer.width,
         boot_info.framebuffer.height,
         usable_mb,
@@ -28,7 +28,7 @@ pub extern "sysv64" fn _start(boot_info: &'static BootInfo) -> ! {
     );
     let egg = boot_info.boot_message_str();
     if !egg.is_empty() {
-        let _ = writeln!(SerialPort, "[ToyOS] Boot tagline: {}", egg);
+        let _ = writeln!(SerialPort, "[larpOS] Boot tagline: {}", egg);
     }
 
     draw_welcome_screen(boot_info, usable_mb, egg);
@@ -54,7 +54,7 @@ fn draw_welcome_screen(boot_info: &BootInfo, usable_mb: u64, egg: &str) {
         fb,
         56,
         76,
-        "Toy OS Kernel Online",
+        "larpOS Kernel Online",
         3,
         boot_info.theme_accent,
     );
@@ -62,7 +62,7 @@ fn draw_welcome_screen(boot_info: &BootInfo, usable_mb: u64, egg: &str) {
         fb,
         56,
         124,
-        "Handed off cleanly from ToyBoot UEFI bootloader.",
+        "Handed off cleanly from LarpBoot UEFI bootloader.",
         2,
         boot_info.theme_fg,
     );
@@ -252,6 +252,6 @@ fn hlt_loop() -> ! {
 
 #[panic_handler]
 fn panic(_info: &PanicInfo) -> ! {
-    serial_println("[ToyOS] KERNEL PANIC");
+    serial_println("[larpOS] KERNEL PANIC");
     hlt_loop()
 }

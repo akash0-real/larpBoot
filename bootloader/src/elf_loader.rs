@@ -1,13 +1,13 @@
 use alloc::vec::Vec;
 use core::arch::x86_64::_rdtsc;
-use toyboot_common::{BootInfo, Color, MemoryKind, MemoryRegion, TOYBOOT_MAGIC, ToyBootConfig};
+use larpboot_common::{BootInfo, Color, LARPBOOT_MAGIC, LarpBootConfig, MemoryKind, MemoryRegion};
 use uefi::boot::{self, AllocateType, MemoryType};
 use uefi::mem::memory_map::MemoryMap;
 
 use crate::config_io::read_esp_file;
 use crate::gfx::Canvas;
 
-const KERNEL_ESP_PATH: &str = "\\EFI\\ToyBoot\\kernel.elf";
+const KERNEL_ESP_PATH: &str = "\\EFI\\LarpBoot\\kernel.elf";
 const MAX_MEM_REGIONS: usize = 256;
 
 #[repr(C)]
@@ -44,15 +44,15 @@ struct Elf64ProgramHeader {
 
 const PT_LOAD: u32 = 1;
 
-/// Loads `\EFI\ToyBoot\kernel.elf`, displays real boot logs + Easter egg,
-/// exits UEFI boot services, and jumps to `kernel_main(&BootInfo)`.
-pub fn boot_toy_os(canvas: &mut Canvas, config: &ToyBootConfig) -> Result<!, &'static str> {
+/// Loads `\EFI\LarpBoot\kernel.elf`, displays real boot logs + Easter egg,
+/// exits UEFI boot services, and jumps to `kernel` (`_start(&BootInfo)`).
+pub fn boot_larp_os(canvas: &mut Canvas, config: &LarpBootConfig) -> Result<!, &'static str> {
     let seed = unsafe { _rdtsc() };
     let easter_egg = config.pick_easter_egg(seed);
 
     let mut log_y = 64usize;
     canvas.clear(config.bg);
-    canvas.draw_text(48, 24, "ToyBoot -> Toy OS", 2, config.accent);
+    canvas.draw_text(48, 24, "LarpBoot -> larpOS", 2, config.accent);
     canvas.fill_rect(48, 52, canvas.width.saturating_sub(96), 2, config.border);
     canvas.present();
 
@@ -72,7 +72,7 @@ pub fn boot_toy_os(canvas: &mut Canvas, config: &ToyBootConfig) -> Result<!, &'s
         config,
         &mut log_y,
         "[OK]",
-        "Loaded \\EFI\\ToyBoot\\kernel.elf",
+        "Loaded \\EFI\\LarpBoot\\kernel.elf",
         ok_color,
     );
 
@@ -93,8 +93,6 @@ pub fn boot_toy_os(canvas: &mut Canvas, config: &ToyBootConfig) -> Result<!, &'s
         ok_color,
     );
 
-    // Allocate persistent pages (LOADER_DATA) for BootInfo + MemoryRegion table
-    // so they remain valid after exit_boot_services().
     let boot_info_ptr = boot::allocate_pages(AllocateType::AnyPages, MemoryType::LOADER_DATA, 2)
         .map_err(|_| "Failed to allocate BootInfo pages")?
         .as_ptr() as *mut BootInfo;
@@ -102,7 +100,7 @@ pub fn boot_toy_os(canvas: &mut Canvas, config: &ToyBootConfig) -> Result<!, &'s
     let regions_ptr = unsafe { (boot_info_ptr as *mut u8).add(4096) as *mut MemoryRegion };
 
     let mut boot_info = BootInfo {
-        magic: TOYBOOT_MAGIC,
+        magic: LARPBOOT_MAGIC,
         framebuffer: canvas.framebuffer_info(),
         memory_regions_ptr: regions_ptr as u64,
         memory_region_count: 0,
@@ -127,7 +125,6 @@ pub fn boot_toy_os(canvas: &mut Canvas, config: &ToyBootConfig) -> Result<!, &'s
         ok_color,
     );
 
-    // Brief beat so the user can actually read the Easter egg before the kernel takes over
     let delay_us = match config.animation_speed {
         1 => 900_000,
         2 => 650_000,
@@ -137,7 +134,6 @@ pub fn boot_toy_os(canvas: &mut Canvas, config: &ToyBootConfig) -> Result<!, &'s
     };
     boot::stall(delay_us);
 
-    // Exit UEFI Boot Services and snapshot final memory map
     let mmap = unsafe { boot::exit_boot_services(Some(MemoryType::LOADER_DATA)) };
 
     let mut count = 0usize;
@@ -182,7 +178,7 @@ pub fn boot_toy_os(canvas: &mut Canvas, config: &ToyBootConfig) -> Result<!, &'s
 
 fn push_log(
     canvas: &mut Canvas,
-    config: &ToyBootConfig,
+    config: &LarpBootConfig,
     log_y: &mut usize,
     tag: &str,
     msg: &str,
@@ -241,7 +237,6 @@ fn load_elf_segments(bytes: &[u8]) -> Result<u64, &'static str> {
         let total_span = page_offset + ph.p_memsz as usize;
         let page_count = total_span.div_ceil(4096);
 
-        // Attempt exact physical allocation; if already allocated by an adjacent segment, continue.
         let _ = boot::allocate_pages(
             AllocateType::Address(page_start),
             MemoryType::LOADER_DATA,
