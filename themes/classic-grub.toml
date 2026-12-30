@@ -1,0 +1,18 @@
+# Classic GRUB (monochrome)
+preset = "classic-grub"
+bg = "#000000"
+panel_bg = "#0C0C0C"
+fg = "#D4D4D4"
+muted = "#888888"
+accent = "#D4D4D4"
+accent_fg = "#000000"
+border = "#AAAAAA"
+selection_style = "solid-bar"
+nav_behavior = "clamp"
+timeout_secs = 5
+animation_speed = 4
+show_border = true
+show_kernel_logs = true
+easter_egg_mode = "off"
+easter_egg_index = 0
+custom_easter_egg = ""

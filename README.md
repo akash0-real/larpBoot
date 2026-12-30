@@ -11,6 +11,7 @@ ToyBoot keeps the familiar GRUB layout (Toy OS, Linux, Windows Boot Manager, Mem
 - `kernel/` — `x86_64-unknown-none` kernel linked statically at `0x00200000`, receiving framebuffer, memory map, theme colors, and boot tagline from ToyBoot.
 - `builder/` — Pure-Rust MBR + FAT32 UEFI disk image generator (`target/toyos-uefi.img`).
 - `customizer/` — Native desktop companion app (`toyboot-customizer`, built with `eframe`/`egui`) with a live interactive boot menu preview and direct read/write support for both `config.toml` and FAT32 `.img` disk images.
+- `themes/` — Drop-in community and developer theme files (`catppuccin-mocha`, `gruvbox-dark`, `tokyo-night`, `nord`, `cyber-neon`, `classic-grub`, etc.) plus a guide for creating your own.
 
 ## Quick Start (QEMU + OVMF)
 
@@ -22,6 +23,8 @@ Build and boot in QEMU:
 
 ```bash
 ./run.sh
+# Or boot directly with any theme from themes/:
+./run.sh --theme themes/catppuccin-mocha.toml
 ```
 
 Launch the in-OS companion customizer app:
