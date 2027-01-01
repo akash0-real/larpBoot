@@ -1,3 +1,4 @@
+use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 use font8x8::{BASIC_FONTS, UnicodeFonts};
@@ -13,6 +14,8 @@ pub struct Canvas {
     pub fb_len: usize,
     backbuffer: Vec<u32>,
     wallpaper_cache: Option<Vec<u32>>,
+    has_bmp_wallpaper: bool,
+    ascii_art: Option<String>,
     dirty_y0: usize,
     dirty_y1: usize,
 }
@@ -40,6 +43,8 @@ impl Canvas {
             fb_len,
             backbuffer: vec![0u32; stride * height],
             wallpaper_cache: None,
+            has_bmp_wallpaper: false,
+            ascii_art: None,
             dirty_y0: 0,
             dirty_y1: height,
         }
@@ -123,11 +128,117 @@ impl Canvas {
         }
 
         self.wallpaper_cache = Some(cache);
+        self.has_bmp_wallpaper = true;
         true
+    }
+
+    pub fn set_ascii_art(
+        &mut self,
+        art: Option<String>,
+        bg: Color,
+        accent: Color,
+        muted: Color,
+        opacity: u8,
+    ) {
+        self.ascii_art = art;
+        self.refresh_ascii_background(bg, accent, muted, opacity);
+    }
+
+    /// Pre-renders the ASCII art into the cached background buffer so menu redraws
+    /// remain a single zero-lag slice copy. Skips if a BMP wallpaper is active.
+    pub fn refresh_ascii_background(
+        &mut self,
+        bg: Color,
+        accent: Color,
+        muted: Color,
+        opacity: u8,
+    ) {
+        if self.has_bmp_wallpaper {
+            return;
+        }
+        let Some(ref art) = self.ascii_art else {
+            self.wallpaper_cache = None;
+            return;
+        };
+        if opacity == 0 || art.trim().is_empty() {
+            self.wallpaper_cache = None;
+            return;
+        }
+
+        let mut rows: usize = 0;
+        let mut cols: usize = 0;
+        for line in art.lines() {
+            rows += 1;
+            cols = cols.max(line.len());
+        }
+        if rows == 0 || cols == 0 {
+            self.wallpaper_cache = None;
+            return;
+        }
+
+        let scale = if cols * 16 <= self.width && rows * 16 <= self.height {
+            2
+        } else {
+            1
+        };
+        let glyph_w = 8 * scale;
+        let glyph_h = 8 * scale;
+        let ox = self.width.saturating_sub(cols * glyph_w) / 2;
+        let oy = self.height.saturating_sub(rows * glyph_h) / 2;
+        let alpha = ((opacity.min(100) as u16 * 255) / 100) as u8;
+
+        let mut cache = vec![self.pack(bg); self.stride * self.height];
+        let denom = rows.saturating_sub(1).max(1);
+
+        for (row_idx, line) in art.lines().enumerate() {
+            let y = oy + row_idx * glyph_h;
+            if y + glyph_h > self.height {
+                break;
+            }
+            let grad_t = ((row_idx * 255) / denom) as u8;
+            let tint = blend(accent, muted, grad_t);
+            let px = self.pack(blend(bg, tint, alpha));
+
+            for (col_idx, byte) in line.bytes().enumerate() {
+                if !byte.is_ascii_graphic() {
+                    continue;
+                }
+                let x = ox + col_idx * glyph_w;
+                if x + glyph_w > self.width {
+                    break;
+                }
+                let glyph = BASIC_FONTS.get(byte as char).unwrap_or([0; 8]);
+                for (gr, &bits) in glyph.iter().enumerate() {
+                    if bits == 0 {
+                        continue;
+                    }
+                    let gy = y + gr * scale;
+                    for gc in 0..8 {
+                        if (bits >> gc) & 1 != 0 {
+                            let gx = x + gc * scale;
+                            for sy in 0..scale {
+                                let base = (gy + sy) * self.stride + gx;
+                                cache[base..base + scale].fill(px);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        self.wallpaper_cache = Some(cache);
     }
 
     pub fn has_wallpaper(&self) -> bool {
         self.wallpaper_cache.is_some()
+    }
+
+    pub fn has_bmp_wallpaper(&self) -> bool {
+        self.has_bmp_wallpaper
+    }
+
+    pub fn has_ascii_bg(&self) -> bool {
+        !self.has_bmp_wallpaper && self.wallpaper_cache.is_some()
     }
 
     pub fn clear_background(&mut self, fallback: Color) {
@@ -172,6 +283,57 @@ impl Canvas {
             let start = row * self.stride + x;
             let end = row * self.stride + x_end;
             self.backbuffer[start..end].fill(px);
+        }
+        self.mark_dirty_rows(y, y_end);
+    }
+
+    /// Blends `color` over the cached background (or current backbuffer) so the
+    /// boot menu panel stays readable while letting ASCII/BMP artwork ghost through.
+    pub fn fill_rect_translucent(
+        &mut self,
+        x: usize,
+        y: usize,
+        w: usize,
+        h: usize,
+        color: Color,
+        alpha: u8,
+    ) {
+        let x_end = (x + w).min(self.width);
+        let y_end = (y + h).min(self.height);
+        if x >= x_end || y >= y_end {
+            return;
+        }
+        let inv = 255u16 - alpha as u16;
+        let al = alpha as u16;
+        let is_rgb = matches!(self.pixel_format, PixelFormat::Rgb);
+        for row in y..y_end {
+            let row_off = row * self.stride;
+            for col in x..x_end {
+                let idx = row_off + col;
+                let bg_px = self
+                    .wallpaper_cache
+                    .as_ref()
+                    .map_or(self.backbuffer[idx], |c| c[idx]);
+                let (br, bg_g, bb) = if is_rgb {
+                    (
+                        (bg_px & 0xFF) as u16,
+                        ((bg_px >> 8) & 0xFF) as u16,
+                        ((bg_px >> 16) & 0xFF) as u16,
+                    )
+                } else {
+                    (
+                        ((bg_px >> 16) & 0xFF) as u16,
+                        ((bg_px >> 8) & 0xFF) as u16,
+                        (bg_px & 0xFF) as u16,
+                    )
+                };
+                let out = Color::rgb(
+                    ((br * inv + color.r as u16 * al) / 255) as u8,
+                    ((bg_g * inv + color.g as u16 * al) / 255) as u8,
+                    ((bb * inv + color.b as u16 * al) / 255) as u8,
+                );
+                self.backbuffer[idx] = self.pack(out);
+            }
         }
         self.mark_dirty_rows(y, y_end);
     }
