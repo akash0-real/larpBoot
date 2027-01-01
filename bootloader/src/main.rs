@@ -315,10 +315,9 @@ fn render_menu(
             config.muted
         };
 
-        let prefix = if is_sel { "> " } else { "  " };
-        canvas.draw_text(row_x + 14, ry + 8, prefix, 2, title_color);
-        canvas.draw_text(row_x + 46, ry + 8, &entry.title, 2, title_color);
-        canvas.draw_text(row_x + 46, ry + 32, &entry.subtitle, 1, sub_color);
+        canvas.draw_entry_icon(row_x + 14, ry + 18, entry.icon(), title_color);
+        canvas.draw_text(row_x + 42, ry + 8, &entry.title, 2, title_color);
+        canvas.draw_text(row_x + 42, ry + 32, &entry.subtitle, 1, sub_color);
 
         ry += row_stride;
     }

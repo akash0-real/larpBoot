@@ -8,6 +8,8 @@ use uefi::proto::media::fs::SimpleFileSystem;
 use uefi::runtime::{self, ResetType, VariableAttributes, VariableVendor};
 use uefi::{CStr16, CString16, Handle, Status, cstr16};
 
+use crate::gfx::EntryIcon;
+
 const MAX_DISCOVERED_ENTRIES: usize = 12;
 
 #[derive(Clone, Debug)]
@@ -27,6 +29,25 @@ pub struct BootEntry {
     pub title: String,
     pub subtitle: String,
     pub action: EntryAction,
+}
+
+impl BootEntry {
+    pub fn icon(&self) -> EntryIcon {
+        match self.action {
+            EntryAction::BootLarpOs => EntryIcon::LarpBoot,
+            EntryAction::MemoryTest => EntryIcon::Memory,
+            EntryAction::UefiSettings => EntryIcon::Firmware,
+            EntryAction::Customize => EntryIcon::Customize,
+            EntryAction::ChainloadEfi { .. } => {
+                let lower = self.title.to_ascii_lowercase();
+                if lower.contains("windows") {
+                    EntryIcon::Windows
+                } else {
+                    EntryIcon::Linux
+                }
+            }
+        }
+    }
 }
 
 /// Discovers custom `[[entry]]` entries and auto-scans `\EFI\<vendor>` across all

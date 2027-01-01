@@ -17,6 +17,7 @@ fn main() {
     let mut config_path: Option<PathBuf> = None;
     let mut wallpaper_path: Option<PathBuf> = None;
     let mut ascii_path: Option<PathBuf> = None;
+    let mut ascii_dir_path: Option<PathBuf> = None;
 
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -27,6 +28,7 @@ fn main() {
             "--config" => config_path = args.next().map(PathBuf::from),
             "--wallpaper" => wallpaper_path = args.next().map(PathBuf::from),
             "--ascii" => ascii_path = args.next().map(PathBuf::from),
+            "--ascii-dir" => ascii_dir_path = args.next().map(PathBuf::from),
             other => {
                 eprintln!("Unknown argument: {other}");
                 print_usage();
@@ -65,6 +67,23 @@ fn main() {
     let ascii_bytes = ascii_path.as_ref().map(|ap| {
         fs::read(ap).unwrap_or_else(|e| panic!("failed to read ascii art {}: {e}", ap.display()))
     });
+
+    let mut ascii_presets: Vec<(String, Vec<u8>)> = Vec::new();
+    if let Some(dir) = &ascii_dir_path
+        && let Ok(entries) = fs::read_dir(dir)
+    {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| e.eq_ignore_ascii_case("txt"))
+                && let Some(name) = p.file_name().and_then(|n| n.to_str())
+                && let Ok(bytes) = fs::read(&p)
+            {
+                ascii_presets.push((name.to_string(), bytes));
+            }
+        }
+    }
 
     let part_size = (PART_SECTORS as usize) * (SECTOR_SIZE as usize);
     let mut part_buf = vec![0u8; part_size];
@@ -123,6 +142,19 @@ fn main() {
                 .expect("create ascii.txt");
             art_file.write_all(&art_bytes).expect("write ascii.txt");
             art_file.flush().expect("flush ascii.txt");
+        }
+
+        if !ascii_presets.is_empty() {
+            let ascii_sub = larpboot_dir
+                .create_dir("ascii")
+                .expect("create /EFI/LarpBoot/ascii");
+            for (name, bytes) in &ascii_presets {
+                let mut f = ascii_sub
+                    .create_file(name)
+                    .unwrap_or_else(|e| panic!("create ascii/{name}: {e}"));
+                f.write_all(bytes).expect("write ascii preset");
+                f.flush().expect("flush ascii preset");
+            }
         }
     }
 
