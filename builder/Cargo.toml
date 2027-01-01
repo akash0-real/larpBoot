@@ -1,6 +1,6 @@
 [package]
 name = "builder"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2024"
 description = "Builds a bootable FAT32 UEFI disk image containing LarpBoot, larpOS kernel, config.toml, and optional wallpaper.bmp."
 

@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.1.2](https://github.com/akash0-real/larpBoot/compare/v0.1.1...v0.1.2) (2027-01-01)
+
+
+### Features
+
+* **bootloader:** add single-pass dynamic EFI scanner, handle-direct chainload, and scrollable menu ([b69b192](https://github.com/akash0-real/larpBoot/commit/b69b1926978dd2519f863c647477b422e8c4ce83))
+* **config:** add default_entry and [[entry]] custom boot entries ([503f804](https://github.com/akash0-real/larpBoot/commit/503f804cf9fd4bdb874c356b212b56309c50a7b3))
+* dynamic EFI discovery, custom entries, safe installer, OS icons & live ASCII switcher ([44b9326](https://github.com/akash0-real/larpBoot/commit/44b9326d9bc54c27d265ba51918a7183d7d6b7bf))
+* **installer:** add safe one-command install.sh with --bootnext and --dry-run ([5e71b65](https://github.com/akash0-real/larpBoot/commit/5e71b65e4ad124314d73f08697b9544d6ef28abb))
+* **tooling:** wire default_entry and 4096-byte config serialization in builder/customizer ([9c84e3a](https://github.com/akash0-real/larpBoot/commit/9c84e3aef90bbd7aad2a39c5f5b78aeed6983705))
+* **ui:** add 16x16 OS entry icons and live in-bootloader ASCII preset switcher ([f19e645](https://github.com/akash0-real/larpBoot/commit/f19e64567182662fbe346e1ba1921126621b448e))
+
 ## [0.1.1](https://github.com/akash0-real/larpBoot/compare/v0.1.0...v0.1.1) (2027-01-01)
 
 
