@@ -1,7 +1,10 @@
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
-use larpboot_common::{ASCII_BG_ESP_PATH, CONFIG_ESP_PATH, LarpBootConfig, WALLPAPER_ESP_PATH};
+use larpboot_common::{
+    ASCII_BG_ESP_PATH, CONFIG_ESP_PATH, LarpBootConfig, MAX_CONFIG_SERIALIZE_LEN,
+    WALLPAPER_ESP_PATH,
+};
 use uefi::boot;
 use uefi::fs::{FileSystem, Path};
 
@@ -73,7 +76,7 @@ pub fn save_config(config: &LarpBootConfig) -> Result<(), &'static str> {
 
     let _ = fs.create_dir_all(Path::new(&dir_cstr));
 
-    let mut buf = [0u8; 2048];
+    let mut buf = [0u8; MAX_CONFIG_SERIALIZE_LEN];
     let len = config.serialize(&mut buf);
     fs.write(Path::new(&file_cstr), &buf[..len])
         .map_err(|_| "Failed to write config.toml")
