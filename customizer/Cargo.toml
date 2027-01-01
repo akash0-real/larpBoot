@@ -1,6 +1,6 @@
 [package]
 name = "customizer"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2024"
 description = "In-OS desktop companion app for customizing LarpBoot themes, wallpapers, interaction, and boot Easter eggs."
 
