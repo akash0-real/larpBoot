@@ -369,8 +369,9 @@ impl CustomizerApp {
 
         painter.rect_filled(rect, CornerRadius::same(6), to_color32(cfg.bg));
 
-        let show_ascii =
-            !self.ascii_preview_art.is_empty() && !cfg.ascii_bg_str().is_empty() && cfg.ascii_opacity > 0;
+        let show_ascii = !self.ascii_preview_art.is_empty()
+            && !cfg.ascii_bg_str().is_empty()
+            && cfg.ascii_opacity > 0;
         if show_ascii {
             let lines: Vec<&str> = self.ascii_preview_art.lines().collect();
             let row_count = lines.len().max(1);

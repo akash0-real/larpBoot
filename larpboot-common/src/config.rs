@@ -670,8 +670,7 @@ mod tests {
 
     #[test]
     fn malformed_config_never_panics() {
-        let garbage =
-            "???\nbg = not-a-color\ntimeout_secs = 999\nanimation_speed = 0\nascii_opacity = 250\nunknown = 123\n";
+        let garbage = "???\nbg = not-a-color\ntimeout_secs = 999\nanimation_speed = 0\nascii_opacity = 250\nunknown = 123\n";
         let cfg = LarpBootConfig::parse(garbage);
         assert_eq!(cfg.bg, LarpBootConfig::default().bg);
         assert_eq!(cfg.timeout_secs, 8);
