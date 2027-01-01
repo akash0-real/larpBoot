@@ -210,7 +210,11 @@ fn render_customizer(
     let bx = margin;
     let by = margin;
 
-    canvas.fill_rect(bx, by, total_w, total_h, config.panel_bg);
+    if canvas.has_wallpaper() {
+        canvas.fill_rect_translucent(bx, by, total_w, total_h, config.panel_bg, 215);
+    } else {
+        canvas.fill_rect(bx, by, total_w, total_h, config.panel_bg);
+    }
     if config.show_border {
         canvas.draw_rect(bx, by, total_w, total_h, 2, config.border);
     }

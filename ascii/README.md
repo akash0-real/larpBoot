@@ -5,7 +5,7 @@ Drop any plain-text ASCII art file (`.txt`) in this folder to use it as a theme-
 ## Rules for Crisp UEFI Rendering
 
 - Use standard printable 7-bit ASCII characters (`0x20..=0x7E`), since LarpBoot renders with an embedded 8x8 bitmap font.
-- Target **80–120 columns** and **40–60 rows** so the artwork frames the centered OS boot menu cleanly on 800x600 through 1280x800 displays.
+- Target **70–78 columns** and **42–48 rows** so LarpBoot auto-scales 2x to fill 1280x800 edge-to-edge while still fitting 800x600 cleanly at 1x.
 - Color is automatically derived from your active theme (`bg`, `accent`, `muted`) and `ascii_opacity` (0–100%).
 
 ## Included Presets

@@ -228,7 +228,7 @@ fn render_menu(
     }
 
     if canvas.has_wallpaper() {
-        canvas.fill_rect_translucent(bx, by, box_w, box_h, config.panel_bg, 224);
+        canvas.fill_rect_translucent(bx, by, box_w, box_h, config.panel_bg, 205);
     } else {
         canvas.fill_rect(bx, by, box_w, box_h, config.panel_bg);
     }
