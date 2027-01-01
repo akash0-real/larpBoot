@@ -7,6 +7,6 @@ pub use boot_info::{
     BootInfo, FramebufferInfo, LARPBOOT_MAGIC, MemoryKind, MemoryRegion, PixelFormat,
 };
 pub use config::{
-    CONFIG_ESP_PATH, Color, DEFAULT_EASTER_EGGS, EasterEggMode, LarpBootConfig, NavBehavior,
-    SelectionStyle, ThemePreset, WALLPAPER_ESP_PATH,
+    ASCII_BG_ESP_PATH, CONFIG_ESP_PATH, Color, DEFAULT_EASTER_EGGS, EasterEggMode, LarpBootConfig,
+    NavBehavior, SelectionStyle, ThemePreset, WALLPAPER_ESP_PATH,
 };

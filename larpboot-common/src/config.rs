@@ -2,8 +2,10 @@ use core::fmt::{self, Write};
 
 pub const CONFIG_ESP_PATH: &str = "\\EFI\\LarpBoot\\config.toml";
 pub const WALLPAPER_ESP_PATH: &str = "\\EFI\\LarpBoot\\wallpaper.bmp";
+pub const ASCII_BG_ESP_PATH: &str = "\\EFI\\LarpBoot\\ascii.txt";
 pub const MAX_CUSTOM_MSG_LEN: usize = 72;
 pub const MAX_WALLPAPER_NAME_LEN: usize = 64;
+pub const MAX_ASCII_NAME_LEN: usize = 64;
 
 pub const DEFAULT_EASTER_EGGS: &[&str] = &[
     "Loading the greatness...",
@@ -290,6 +292,9 @@ pub struct LarpBootConfig {
     pub wallpaper: [u8; MAX_WALLPAPER_NAME_LEN],
     pub wallpaper_len: usize,
     pub wallpaper_dim: u8,
+    pub ascii_bg: [u8; MAX_ASCII_NAME_LEN],
+    pub ascii_bg_len: usize,
+    pub ascii_opacity: u8,
 }
 
 impl Default for LarpBootConfig {
@@ -322,7 +327,11 @@ impl LarpBootConfig {
             wallpaper: [0; MAX_WALLPAPER_NAME_LEN],
             wallpaper_len: 0,
             wallpaper_dim: 35,
+            ascii_bg: [0; MAX_ASCII_NAME_LEN],
+            ascii_bg_len: 0,
+            ascii_opacity: 40,
         };
+        cfg.set_ascii_bg("ascii.txt");
         cfg.apply_preset_colors(preset);
         cfg
     }
@@ -409,6 +418,20 @@ impl LarpBootConfig {
         self.wallpaper = [0; MAX_WALLPAPER_NAME_LEN];
         self.wallpaper[..len].copy_from_slice(&bytes[..len]);
         self.wallpaper_len = len;
+    }
+
+    pub fn ascii_bg_str(&self) -> &str {
+        let len = self.ascii_bg_len.min(MAX_ASCII_NAME_LEN);
+        core::str::from_utf8(&self.ascii_bg[..len]).unwrap_or("")
+    }
+
+    pub fn set_ascii_bg(&mut self, name: &str) {
+        let trimmed = name.trim();
+        let bytes = trimmed.as_bytes();
+        let len = bytes.len().min(MAX_ASCII_NAME_LEN);
+        self.ascii_bg = [0; MAX_ASCII_NAME_LEN];
+        self.ascii_bg[..len].copy_from_slice(&bytes[..len]);
+        self.ascii_bg_len = len;
     }
 
     /// Picks the Easter egg message for this boot based on mode and a seed (e.g., TSC / timer).
@@ -540,6 +563,14 @@ impl LarpBootConfig {
                         cfg.wallpaper_dim = n.min(90);
                     }
                 }
+                "ascii_bg" => {
+                    cfg.set_ascii_bg(val.trim_matches('"'));
+                }
+                "ascii_opacity" => {
+                    if let Ok(n) = val.parse::<u8>() {
+                        cfg.ascii_opacity = n.min(100);
+                    }
+                }
                 _ => {}
             }
         }
@@ -578,6 +609,8 @@ impl LarpBootConfig {
         );
         let _ = writeln!(w, "wallpaper = \"{}\"", self.wallpaper_str());
         let _ = writeln!(w, "wallpaper_dim = {}", self.wallpaper_dim);
+        let _ = writeln!(w, "ascii_bg = \"{}\"", self.ascii_bg_str());
+        let _ = writeln!(w, "ascii_opacity = {}", self.ascii_opacity);
         w.pos
     }
 }
@@ -625,6 +658,8 @@ mod tests {
         cfg.set_custom_easter_egg("Loading the greatness...");
         cfg.set_wallpaper("wallpaper.bmp");
         cfg.wallpaper_dim = 45;
+        cfg.set_ascii_bg("cyber-grid.txt");
+        cfg.ascii_opacity = 65;
 
         let mut buf = [0u8; 2048];
         let len = cfg.serialize(&mut buf);
@@ -636,11 +671,12 @@ mod tests {
     #[test]
     fn malformed_config_never_panics() {
         let garbage =
-            "???\nbg = not-a-color\ntimeout_secs = 999\nanimation_speed = 0\nunknown = 123\n";
+            "???\nbg = not-a-color\ntimeout_secs = 999\nanimation_speed = 0\nascii_opacity = 250\nunknown = 123\n";
         let cfg = LarpBootConfig::parse(garbage);
         assert_eq!(cfg.bg, LarpBootConfig::default().bg);
         assert_eq!(cfg.timeout_secs, 8);
         assert_eq!(cfg.animation_speed, 1);
+        assert_eq!(cfg.ascii_opacity, 100);
     }
 
     #[test]
