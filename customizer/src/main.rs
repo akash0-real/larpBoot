@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 use eframe::egui::{self, Color32, CornerRadius, Pos2, Rect, Stroke, StrokeKind, Vec2};
 use fatfs::{FileSystem, FsOptions};
 use larpboot_common::{
-    Color, DEFAULT_EASTER_EGGS, EasterEggMode, LarpBootConfig, NavBehavior, SelectionStyle,
-    ThemePreset,
+    Color, DEFAULT_EASTER_EGGS, EasterEggMode, LarpBootConfig, MAX_CONFIG_SERIALIZE_LEN,
+    NavBehavior, SelectionStyle, ThemePreset,
 };
 
 const PREVIEW_ENTRIES: &[(&str, &str)] = &[
@@ -41,6 +41,7 @@ struct CustomizerApp {
     custom_egg_input: String,
     wallpaper_input: String,
     ascii_bg_input: String,
+    default_entry_input: String,
     ascii_preview_art: String,
     target_path: String,
     selected_idx: usize,
@@ -92,6 +93,7 @@ impl Default for CustomizerApp {
         let default_cfg = LarpBootConfig::default();
         let mut app = Self {
             ascii_bg_input: default_cfg.ascii_bg_str().to_string(),
+            default_entry_input: default_cfg.default_entry_str().to_string(),
             ascii_preview_art: load_preview_ascii_art(),
             config: default_cfg,
             custom_egg_input: String::new(),
@@ -123,6 +125,7 @@ impl CustomizerApp {
                 self.custom_egg_input = self.config.custom_easter_egg_str().to_string();
                 self.wallpaper_input = self.config.wallpaper_str().to_string();
                 self.ascii_bg_input = self.config.ascii_bg_str().to_string();
+                self.default_entry_input = self.config.default_entry_str().to_string();
                 self.status = format!("Loaded config from {}", self.target_path);
             }
             Err(err) => {
@@ -135,7 +138,8 @@ impl CustomizerApp {
         self.config.set_custom_easter_egg(&self.custom_egg_input);
         self.config.set_wallpaper(&self.wallpaper_input);
         self.config.set_ascii_bg(&self.ascii_bg_input);
-        let mut buf = [0u8; 2048];
+        self.config.set_default_entry(&self.default_entry_input);
+        let mut buf = [0u8; MAX_CONFIG_SERIALIZE_LEN];
         let len = self.config.serialize(&mut buf);
         let bytes = &buf[..len];
 
@@ -197,6 +201,7 @@ impl eframe::App for CustomizerApp {
                     self.custom_egg_input.clear();
                     self.wallpaper_input.clear();
                     self.ascii_bg_input = self.config.ascii_bg_str().to_string();
+                    self.default_entry_input.clear();
                     self.status = "Reset to Larp Night defaults.".to_string();
                 }
             });
@@ -291,6 +296,14 @@ impl eframe::App for CustomizerApp {
                     let mut timeout = self.config.timeout_secs as u32;
                     ui.add(egui::Slider::new(&mut timeout, 0..=30).text("Timeout (0 = off)"));
                     self.config.timeout_secs = timeout as u8;
+
+                    ui.label("Default OS entry (exact or prefix, optional):");
+                    if ui
+                        .text_edit_singleline(&mut self.default_entry_input)
+                        .changed()
+                    {
+                        self.config.set_default_entry(&self.default_entry_input);
+                    }
 
                     let mut speed = self.config.animation_speed as u32;
                     ui.add(egui::Slider::new(&mut speed, 1..=5).text("Boot pace"));

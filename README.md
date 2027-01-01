@@ -142,4 +142,10 @@ wallpaper = "wallpaper.bmp"    # 24-bit/32-bit uncompressed BMP in /EFI/LarpBoot
 wallpaper_dim = 35             # 0-90% dark overlay so text stays readable
 ascii_bg = "ascii.txt"         # 7-bit ASCII art file in /EFI/LarpBoot/ ("" disables)
 ascii_opacity = 40             # 0-100% theme-tinted ASCII visibility
+default_entry = ""             # Pin default OS by title (e.g. "Arch Linux" or "Windows Boot Manager")
+
+# Optional custom EFI entries (LarpBoot also auto-scans \EFI\*\*.efi dynamically)
+[[entry]]
+title = "Arch Linux (Zen)"
+path = "\\EFI\\arch\\vmlinuz-linux-zen.efi"
 ```

@@ -3,7 +3,7 @@ use std::io::{Cursor, Seek, SeekFrom, Write};
 use std::path::PathBuf;
 
 use fatfs::{FatType, FileSystem, FormatVolumeOptions, FsOptions};
-use larpboot_common::LarpBootConfig;
+use larpboot_common::{LarpBootConfig, MAX_CONFIG_SERIALIZE_LEN};
 
 const SECTOR_SIZE: u64 = 512;
 const PART_START_LBA: u32 = 2048; // 1 MiB alignment
@@ -53,7 +53,7 @@ fn main() {
     let config_bytes = if let Some(cfg_p) = &config_path {
         fs::read(cfg_p).unwrap_or_else(|e| panic!("failed to read config {}: {e}", cfg_p.display()))
     } else {
-        let mut buf = [0u8; 2048];
+        let mut buf = [0u8; MAX_CONFIG_SERIALIZE_LEN];
         let len = LarpBootConfig::default().serialize(&mut buf);
         buf[..len].to_vec()
     };
