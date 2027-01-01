@@ -5,6 +5,16 @@ use font8x8::{BASIC_FONTS, UnicodeFonts};
 use larpboot_common::{Color, FramebufferInfo, PixelFormat, SelectionStyle};
 use uefi::proto::console::gop::{GraphicsOutput, PixelFormat as GopPixelFormat};
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EntryIcon {
+    LarpBoot,
+    Linux,
+    Windows,
+    Memory,
+    Firmware,
+    Customize,
+}
+
 pub struct Canvas {
     pub width: usize,
     pub height: usize,
@@ -471,6 +481,64 @@ impl Canvas {
         let text_w = text.chars().count() * 8 * scale;
         let x = center_x.saturating_sub(text_w / 2);
         self.draw_text(x, y, text, scale, color);
+    }
+
+    /// Draws a crisp 16x16 monochrome vector-like icon for a boot menu row.
+    pub fn draw_entry_icon(&mut self, x: usize, y: usize, icon: EntryIcon, color: Color) {
+        match icon {
+            EntryIcon::Windows => {
+                // Classic 4-pane window grid
+                self.fill_rect(x + 1, y + 1, 6, 6, color);
+                self.fill_rect(x + 9, y + 1, 6, 6, color);
+                self.fill_rect(x + 1, y + 9, 6, 6, color);
+                self.fill_rect(x + 9, y + 9, 6, 6, color);
+            }
+            EntryIcon::Linux => {
+                // Terminal frame with >_ prompt
+                self.draw_rect(x, y + 1, 16, 14, 2, color);
+                self.fill_rect(x + 4, y + 5, 2, 2, color);
+                self.fill_rect(x + 6, y + 7, 2, 2, color);
+                self.fill_rect(x + 4, y + 9, 2, 2, color);
+                self.fill_rect(x + 9, y + 10, 4, 2, color);
+            }
+            EntryIcon::LarpBoot => {
+                // Geometric stepped diamond crest
+                self.fill_rect(x + 6, y + 1, 4, 2, color);
+                self.fill_rect(x + 4, y + 3, 8, 2, color);
+                self.fill_rect(x + 2, y + 5, 12, 2, color);
+                self.fill_rect(x + 1, y + 7, 14, 2, color);
+                self.fill_rect(x + 2, y + 9, 12, 2, color);
+                self.fill_rect(x + 4, y + 11, 8, 2, color);
+                self.fill_rect(x + 6, y + 13, 4, 2, color);
+            }
+            EntryIcon::Memory => {
+                // RAM IC chip with side pins
+                self.draw_rect(x + 3, y + 2, 10, 12, 2, color);
+                self.fill_rect(x + 6, y + 6, 4, 4, color);
+                for dy in [4, 7, 10] {
+                    self.fill_rect(x, y + dy, 3, 2, color);
+                    self.fill_rect(x + 13, y + dy, 3, 2, color);
+                }
+            }
+            EntryIcon::Firmware => {
+                // UEFI chip / crosshair
+                self.draw_rect(x + 2, y + 2, 12, 12, 2, color);
+                self.fill_rect(x + 7, y, 2, 3, color);
+                self.fill_rect(x + 7, y + 13, 2, 3, color);
+                self.fill_rect(x, y + 7, 3, 2, color);
+                self.fill_rect(x + 13, y + 7, 3, 2, color);
+                self.fill_rect(x + 6, y + 6, 4, 4, color);
+            }
+            EntryIcon::Customize => {
+                // Three horizontal slider tracks with knobs
+                self.fill_rect(x + 1, y + 3, 14, 2, color);
+                self.fill_rect(x + 4, y + 1, 3, 6, color);
+                self.fill_rect(x + 1, y + 8, 14, 2, color);
+                self.fill_rect(x + 10, y + 6, 3, 6, color);
+                self.fill_rect(x + 1, y + 13, 14, 2, color);
+                self.fill_rect(x + 6, y + 11, 3, 6, color);
+            }
+        }
     }
 
     pub fn present(&mut self) {

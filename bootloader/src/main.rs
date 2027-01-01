@@ -22,6 +22,7 @@ use crate::customizer_ui::run_customizer;
 use crate::elf_loader::boot_larp_os;
 use crate::entries::{
     BootEntry, EntryAction, chainload_efi, discover_entries, reboot_to_uefi_settings,
+    resolve_default_entry,
 };
 use crate::gfx::Canvas;
 use crate::memtest::{run_memtest, wait_any_key};
@@ -34,7 +35,7 @@ fn main() -> Status {
     uefi::helpers::init().ok();
 
     let mut config = load_config();
-    let entries = discover_entries();
+    let entries = discover_entries(&config);
 
     let gop_handle = match boot::get_handle_for_protocol::<GraphicsOutput>() {
         Ok(h) => h,
@@ -67,7 +68,8 @@ fn main() -> Status {
         Err(_) => return Status::UNSUPPORTED,
     };
 
-    let mut selected: usize = 0;
+    let mut selected: usize = resolve_default_entry(&entries, config.default_entry_str());
+    let mut scroll_offset: usize = 0;
     let mut timeout_ticks: Option<u32> = if config.timeout_secs > 0 {
         Some((config.timeout_secs as u32) * TICKS_PER_SEC)
     } else {
@@ -91,6 +93,7 @@ fn main() -> Status {
                 &config,
                 &entries,
                 selected,
+                &mut scroll_offset,
                 secs_left,
                 notice,
                 full_redraw,
@@ -178,11 +181,14 @@ fn execute_entry(
                 Some(msg)
             }
         },
-        EntryAction::ChainloadEfi { path, detected } => {
-            if !detected {
-                return Some("Not installed on this EFI partition");
+        EntryAction::ChainloadEfi {
+            ref path,
+            fs_handle,
+        } => {
+            if fs_handle.is_none() {
+                return Some("Not found on this EFI partition");
             }
-            match chainload_efi(path) {
+            match chainload_efi(path, fs_handle) {
                 Ok(()) => None,
                 Err(msg) => {
                     show_error_screen(canvas, config, "Chainload failed", msg);
@@ -202,11 +208,13 @@ fn execute_entry(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn render_menu(
     canvas: &mut Canvas,
     config: &LarpBootConfig,
     entries: &[BootEntry],
     selected: usize,
+    scroll_offset: &mut usize,
     secs_left: Option<u32>,
     notice: Option<&str>,
     full_redraw: bool,
@@ -240,13 +248,39 @@ fn render_menu(
     let row_x = bx + pad_x;
     let row_w = box_w.saturating_sub(pad_x * 2);
     let row_h = 54;
+    let row_stride = row_h + 8;
+    let max_visible = (box_h.saturating_sub(48) / row_stride).max(1);
+
+    if selected < *scroll_offset {
+        *scroll_offset = selected;
+    } else if selected >= *scroll_offset + max_visible {
+        *scroll_offset = selected + 1 - max_visible;
+    }
+    let visible_start = (*scroll_offset).min(entries.len().saturating_sub(1));
+    let visible_end = (visible_start + max_visible).min(entries.len());
+
+    if visible_start > 0 {
+        canvas.draw_text_centered(
+            canvas.width / 2,
+            by + 8,
+            "^ more entries ^",
+            1,
+            config.muted,
+        );
+    }
+
     let mut ry = by + 24;
 
-    for (idx, entry) in entries.iter().enumerate() {
+    for (idx, entry) in entries
+        .iter()
+        .enumerate()
+        .take(visible_end)
+        .skip(visible_start)
+    {
         let is_sel = idx == selected;
         let is_last = idx + 1 == entries.len();
 
-        if is_last {
+        if is_last && idx > visible_start {
             canvas.fill_rect(row_x, ry - 6, row_w, 1, config.border);
             ry += 6;
         }
@@ -281,12 +315,21 @@ fn render_menu(
             config.muted
         };
 
-        let prefix = if is_sel { "> " } else { "  " };
-        let title_line = format!("{}{}", prefix, entry.title);
-        canvas.draw_text(row_x + 14, ry + 8, &title_line, 2, title_color);
-        canvas.draw_text(row_x + 46, ry + 32, entry.subtitle, 1, sub_color);
+        canvas.draw_entry_icon(row_x + 14, ry + 18, entry.icon(), title_color);
+        canvas.draw_text(row_x + 42, ry + 8, &entry.title, 2, title_color);
+        canvas.draw_text(row_x + 42, ry + 32, &entry.subtitle, 1, sub_color);
 
-        ry += row_h + 8;
+        ry += row_stride;
+    }
+
+    if visible_end < entries.len() {
+        canvas.draw_text_centered(
+            canvas.width / 2,
+            by + box_h.saturating_sub(14),
+            "v more entries v",
+            1,
+            config.muted,
+        );
     }
 
     let footer_y = by + box_h + 16;

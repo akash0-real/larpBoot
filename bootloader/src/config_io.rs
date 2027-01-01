@@ -1,7 +1,10 @@
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
-use larpboot_common::{ASCII_BG_ESP_PATH, CONFIG_ESP_PATH, LarpBootConfig, WALLPAPER_ESP_PATH};
+use larpboot_common::{
+    ASCII_BG_ESP_PATH, CONFIG_ESP_PATH, LarpBootConfig, MAX_CONFIG_SERIALIZE_LEN,
+    WALLPAPER_ESP_PATH,
+};
 use uefi::boot;
 use uefi::fs::{FileSystem, Path};
 
@@ -64,6 +67,37 @@ pub fn load_ascii_bg(config: &LarpBootConfig) -> Option<String> {
     String::from_utf8(bytes).ok()
 }
 
+/// Lists available ASCII background files on the ESP (relative to `\EFI\LarpBoot\`),
+/// starting with `""` (Off) so the live customizer can cycle presets cleanly.
+pub fn list_ascii_presets() -> Vec<String> {
+    let mut presets = alloc::vec![String::new()];
+    let Some(mut fs) = open_esp_fs() else {
+        return presets;
+    };
+
+    if let Ok(cstr) = uefi::CString16::try_from(ASCII_BG_ESP_PATH)
+        && fs.try_exists(Path::new(&cstr)).unwrap_or(false)
+    {
+        presets.push(String::from("ascii.txt"));
+    }
+
+    let ascii_dir = format!("{}\\ascii", CONFIG_DIR);
+    if let Ok(dir_cstr) = uefi::CString16::try_from(ascii_dir.as_str())
+        && let Ok(iter) = fs.read_dir(Path::new(&dir_cstr))
+    {
+        for item in iter.flatten() {
+            if item.is_directory() {
+                continue;
+            }
+            let name = format!("{}", item.file_name());
+            if name.to_ascii_lowercase().ends_with(".txt") {
+                presets.push(format!("ascii\\{}", name));
+            }
+        }
+    }
+    presets
+}
+
 /// Saves `config` back to `\EFI\LarpBoot\config.toml` on the EFI System Partition.
 pub fn save_config(config: &LarpBootConfig) -> Result<(), &'static str> {
     let mut fs = open_esp_fs().ok_or("ESP filesystem unavailable")?;
@@ -73,7 +107,7 @@ pub fn save_config(config: &LarpBootConfig) -> Result<(), &'static str> {
 
     let _ = fs.create_dir_all(Path::new(&dir_cstr));
 
-    let mut buf = [0u8; 2048];
+    let mut buf = [0u8; MAX_CONFIG_SERIALIZE_LEN];
     let len = config.serialize(&mut buf);
     fs.write(Path::new(&file_cstr), &buf[..len])
         .map_err(|_| "Failed to write config.toml")

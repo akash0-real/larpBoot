@@ -1,9 +1,10 @@
 use alloc::format;
+use alloc::string::String;
 use larpboot_common::{Color, LarpBootConfig, SelectionStyle};
 use uefi::boot;
 use uefi::proto::console::text::{Input, Key, ScanCode};
 
-use crate::config_io::save_config;
+use crate::config_io::{list_ascii_presets, load_ascii_bg, save_config};
 use crate::gfx::Canvas;
 
 const ACCENT_SWATCHES: &[(&str, Color)] = &[
@@ -26,13 +27,14 @@ const BG_SWATCHES: &[(&str, Color)] = &[
 const TIMEOUT_OPTIONS: &[u8] = &[0, 3, 5, 8, 15, 30];
 const ASCII_OPACITY_OPTIONS: &[u8] = &[0, 20, 40, 60, 80, 100];
 
-const FIELD_COUNT: usize = 10;
+const FIELD_COUNT: usize = 11;
 
 /// Opens the live in-bootloader customizer UI.
 /// Redraws strictly on keypress so navigation is instant and lag-free.
 pub fn run_customizer(canvas: &mut Canvas, config: &mut LarpBootConfig) {
     let mut selected: usize = 0;
     let mut status_msg: &str = "Use Arrows to edit | S: Save to ESP | R: Reset | Esc: Back";
+    let ascii_presets = list_ascii_presets();
 
     let Ok(input_handle) = boot::get_handle_for_protocol::<Input>() else {
         return;
@@ -54,23 +56,11 @@ pub fn run_customizer(canvas: &mut Canvas, config: &mut LarpBootConfig) {
                 selected = (selected + 1) % FIELD_COUNT;
             }
             Key::Special(ScanCode::LEFT) => {
-                adjust_field(config, selected, false);
-                canvas.refresh_ascii_background(
-                    config.bg,
-                    config.accent,
-                    config.muted,
-                    config.ascii_opacity,
-                );
+                adjust_field(config, selected, false, &ascii_presets, canvas);
                 status_msg = "Unsaved changes - press S to save to \\EFI\\LarpBoot\\config.toml";
             }
             Key::Special(ScanCode::RIGHT) => {
-                adjust_field(config, selected, true);
-                canvas.refresh_ascii_background(
-                    config.bg,
-                    config.accent,
-                    config.muted,
-                    config.ascii_opacity,
-                );
+                adjust_field(config, selected, true, &ascii_presets, canvas);
                 status_msg = "Unsaved changes - press S to save to \\EFI\\LarpBoot\\config.toml";
             }
             Key::Special(ScanCode::ESCAPE) => break,
@@ -83,7 +73,9 @@ pub fn run_customizer(canvas: &mut Canvas, config: &mut LarpBootConfig) {
                     },
                     'r' | 'R' => {
                         *config = LarpBootConfig::default();
-                        canvas.refresh_ascii_background(
+                        let art = load_ascii_bg(config);
+                        canvas.set_ascii_art(
+                            art,
                             config.bg,
                             config.accent,
                             config.muted,
@@ -93,13 +85,7 @@ pub fn run_customizer(canvas: &mut Canvas, config: &mut LarpBootConfig) {
                     }
                     'q' | 'Q' => break,
                     '\r' | '\n' | ' ' => {
-                        adjust_field(config, selected, true);
-                        canvas.refresh_ascii_background(
-                            config.bg,
-                            config.accent,
-                            config.muted,
-                            config.ascii_opacity,
-                        );
+                        adjust_field(config, selected, true, &ascii_presets, canvas);
                         status_msg =
                             "Unsaved changes - press S to save to \\EFI\\LarpBoot\\config.toml";
                     }
@@ -111,7 +97,13 @@ pub fn run_customizer(canvas: &mut Canvas, config: &mut LarpBootConfig) {
     }
 }
 
-fn adjust_field(config: &mut LarpBootConfig, field: usize, forward: bool) {
+fn adjust_field(
+    config: &mut LarpBootConfig,
+    field: usize,
+    forward: bool,
+    ascii_presets: &[String],
+    canvas: &mut Canvas,
+) {
     match field {
         0 => {
             let next = if forward {
@@ -181,6 +173,30 @@ fn adjust_field(config: &mut LarpBootConfig, field: usize, forward: bool) {
             };
         }
         9 => {
+            if !ascii_presets.is_empty() {
+                let cur = config.ascii_bg_str();
+                let idx = ascii_presets
+                    .iter()
+                    .position(|p| p.eq_ignore_ascii_case(cur))
+                    .unwrap_or(0);
+                let next = if forward {
+                    (idx + 1) % ascii_presets.len()
+                } else {
+                    (idx + ascii_presets.len() - 1) % ascii_presets.len()
+                };
+                config.set_ascii_bg(&ascii_presets[next]);
+                let art = load_ascii_bg(config);
+                canvas.set_ascii_art(
+                    art,
+                    config.bg,
+                    config.accent,
+                    config.muted,
+                    config.ascii_opacity,
+                );
+                return;
+            }
+        }
+        10 => {
             let idx = ASCII_OPACITY_OPTIONS
                 .iter()
                 .position(|&o| o == config.ascii_opacity)
@@ -194,6 +210,7 @@ fn adjust_field(config: &mut LarpBootConfig, field: usize, forward: bool) {
         }
         _ => {}
     }
+    canvas.refresh_ascii_background(config.bg, config.accent, config.muted, config.ascii_opacity);
 }
 
 fn render_customizer(
@@ -250,13 +267,21 @@ fn render_customizer(
         format!("{}s", config.timeout_secs)
     };
 
+    let ascii_art_label = {
+        let s = config.ascii_bg_str();
+        if s.is_empty() {
+            "Off"
+        } else {
+            s.rsplit('\\').next().unwrap_or(s)
+        }
+    };
     let ascii_str = if config.ascii_opacity == 0 {
-        alloc::string::String::from("Off")
+        String::from("Off")
     } else {
         format!("{}%", config.ascii_opacity)
     };
 
-    let rows: [(&str, alloc::string::String); FIELD_COUNT] = [
+    let rows: [(&str, String); FIELD_COUNT] = [
         ("Theme Preset", format!("< {} >", config.preset.label())),
         ("Accent Color", format!("< {} >", accent_name)),
         ("Background", format!("< {} >", bg_name)),
@@ -285,16 +310,17 @@ fn render_customizer(
             "Easter Eggs",
             format!("< {} >", config.easter_egg_mode.label()),
         ),
+        ("ASCII Preset", format!("< {} >", ascii_art_label)),
         ("ASCII Opacity", format!("< {} >", ascii_str)),
     ];
 
     let row_x = bx + 28;
     let row_w = total_w.saturating_sub(56);
-    let row_h = 30;
-    let start_y = by + 64;
+    let row_h = 28;
+    let start_y = by + 60;
 
     for (idx, (label, val)) in rows.iter().enumerate() {
-        let ry = start_y + idx * (row_h + 5);
+        let ry = start_y + idx * (row_h + 4);
         let is_sel = idx == selected;
         if is_sel {
             canvas.draw_selection(
@@ -324,12 +350,12 @@ fn render_customizer(
             config.accent
         };
 
-        canvas.draw_text(row_x + 14, ry + 7, label, 2, text_color);
+        canvas.draw_text(row_x + 14, ry + 6, label, 2, text_color);
         let val_x = row_x + row_w.saturating_sub(val.len() * 16 + 18);
-        canvas.draw_text(val_x, ry + 7, val, 2, val_color);
+        canvas.draw_text(val_x, ry + 6, val, 2, val_color);
     }
 
-    let swatch_y = start_y + FIELD_COUNT * (row_h + 5) + 10;
+    let swatch_y = start_y + FIELD_COUNT * (row_h + 4) + 10;
     if swatch_y + 44 < by + total_h - 36 {
         canvas.draw_text(row_x, swatch_y, "Live Swatch:", 1, config.muted);
         canvas.fill_rect(row_x + 110, swatch_y - 2, 24, 14, config.bg);

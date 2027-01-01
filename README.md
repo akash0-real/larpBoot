@@ -1,8 +1,8 @@
-# larpOS & LarpBoot
+# LarpBoot
 
-A freestanding x86_64 OS kernel and a customizable UEFI bootloader (**LarpBoot**) written in Rust, built for Arch-style ricing.
+An open-source, Arch-style customizable UEFI bootloader written in Rust (with a built-in freestanding x86_64 test kernel, **larpOS**).
 
-LarpBoot keeps the familiar GRUB layout (larpOS, Linux, Windows Boot Manager, Memory Test, UEFI Firmware Settings) and puts **Customize your bootloader** at the bottom. You can rice your bootloader with `~/.config/larpos/` (themes, colors, button styles, Easter eggs, and `wallpaper.bmp`), edit it live in the boot menu, or tweak it from inside your OS with `larpboot-customizer`.
+LarpBoot auto-discovers installed OS loaders across your EFI System Partition (`\EFI\*\*.efi` — Arch, Ubuntu, Fedora, Debian, NixOS, Windows Boot Manager, systemd-boot, and custom `[[entry]]` blocks) with per-OS icons, theme-tinted ASCII art backgrounds, BMP wallpapers, and a live in-bootloader customizer (`C`). Rice it via `~/.config/larpos/`, inside UEFI, or with the desktop `larpboot-customizer` app.
 
 ## Workspace Layout
 
@@ -58,7 +58,17 @@ cargo run -p customizer
 > - **Secure Boot:** `bootloader.efi` is unsigned. Disable Secure Boot in your UEFI firmware settings (or sign `larpbootx64.efi` with your own MOK key via `sbsign`) before booting on bare metal.
 > - **Test with `BootNext` first** so a single reboot returns you to GRUB automatically if anything goes wrong.
 
-### 1. Build the release binaries
+### One-Command Safe Install (Recommended)
+
+```bash
+./install.sh --dry-run   # preview every command first
+./install.sh             # installs to ESP & sets one-shot --bootnext (reverts to GRUB next reboot)
+./install.sh --set-default  # optional: make LarpBoot permanent default
+```
+
+### Manual Install
+
+#### 1. Build the release binaries
 
 ```bash
 cargo build -p bootloader --target x86_64-unknown-uefi --release
@@ -142,4 +152,10 @@ wallpaper = "wallpaper.bmp"    # 24-bit/32-bit uncompressed BMP in /EFI/LarpBoot
 wallpaper_dim = 35             # 0-90% dark overlay so text stays readable
 ascii_bg = "ascii.txt"         # 7-bit ASCII art file in /EFI/LarpBoot/ ("" disables)
 ascii_opacity = 40             # 0-100% theme-tinted ASCII visibility
+default_entry = ""             # Pin default OS by title (e.g. "Arch Linux" or "Windows Boot Manager")
+
+# Optional custom EFI entries (LarpBoot also auto-scans \EFI\*\*.efi dynamically)
+[[entry]]
+title = "Arch Linux (Zen)"
+path = "\\EFI\\arch\\vmlinuz-linux-zen.efi"
 ```

@@ -83,6 +83,9 @@ fi
 if [[ -n "$ASCII_PATH" ]]; then
   BUILDER_ARGS+=(--ascii "$ASCII_PATH")
 fi
+if [[ -d "ascii" ]]; then
+  BUILDER_ARGS+=(--ascii-dir ascii)
+fi
 
 cargo run -p builder -- "${BUILDER_ARGS[@]}"
 
