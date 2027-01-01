@@ -6,6 +6,10 @@ pub const ASCII_BG_ESP_PATH: &str = "\\EFI\\LarpBoot\\ascii.txt";
 pub const MAX_CUSTOM_MSG_LEN: usize = 72;
 pub const MAX_WALLPAPER_NAME_LEN: usize = 64;
 pub const MAX_ASCII_NAME_LEN: usize = 64;
+pub const MAX_ENTRY_TITLE_LEN: usize = 48;
+pub const MAX_ENTRY_PATH_LEN: usize = 96;
+pub const MAX_CUSTOM_ENTRIES: usize = 6;
+pub const MAX_CONFIG_SERIALIZE_LEN: usize = 4096;
 
 pub const DEFAULT_EASTER_EGGS: &[&str] = &[
     "Loading the greatness...",
@@ -267,6 +271,77 @@ impl ThemePreset {
     }
 }
 
+/// User-defined `[[entry]]` boot entry in `config.toml`.
+/// Fixed-size and `no_std` safe.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CustomEntry {
+    pub title: [u8; MAX_ENTRY_TITLE_LEN],
+    pub title_len: usize,
+    pub path: [u8; MAX_ENTRY_PATH_LEN],
+    pub path_len: usize,
+}
+
+impl Default for CustomEntry {
+    fn default() -> Self {
+        Self::empty()
+    }
+}
+
+impl CustomEntry {
+    pub const fn empty() -> Self {
+        Self {
+            title: [0; MAX_ENTRY_TITLE_LEN],
+            title_len: 0,
+            path: [0; MAX_ENTRY_PATH_LEN],
+            path_len: 0,
+        }
+    }
+
+    pub fn new(title: &str, path: &str) -> Self {
+        let mut entry = Self::empty();
+        entry.set_title(title);
+        entry.set_path(path);
+        entry
+    }
+
+    pub fn title_str(&self) -> &str {
+        let len = self.title_len.min(MAX_ENTRY_TITLE_LEN);
+        core::str::from_utf8(&self.title[..len]).unwrap_or("")
+    }
+
+    pub fn path_str(&self) -> &str {
+        let len = self.path_len.min(MAX_ENTRY_PATH_LEN);
+        core::str::from_utf8(&self.path[..len]).unwrap_or("")
+    }
+
+    pub fn set_title(&mut self, s: &str) {
+        let bytes = s.trim().as_bytes();
+        let len = bytes.len().min(MAX_ENTRY_TITLE_LEN);
+        self.title = [0; MAX_ENTRY_TITLE_LEN];
+        self.title[..len].copy_from_slice(&bytes[..len]);
+        self.title_len = len;
+    }
+
+    /// Stores an EFI path, normalizing forward slashes `/` to UEFI backslashes `\`.
+    pub fn set_path(&mut self, s: &str) {
+        let trimmed = s.trim();
+        self.path = [0; MAX_ENTRY_PATH_LEN];
+        let mut len = 0;
+        for &b in trimmed.as_bytes() {
+            if len >= MAX_ENTRY_PATH_LEN {
+                break;
+            }
+            self.path[len] = if b == b'/' { b'\\' } else { b };
+            len += 1;
+        }
+        self.path_len = len;
+    }
+
+    pub fn is_valid(&self) -> bool {
+        self.title_len > 0 && self.path_len > 0
+    }
+}
+
 /// Complete customizable bootloader configuration.
 /// Fixed-size, `no_std`, and safe to parse from untrusted disk input.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -295,6 +370,10 @@ pub struct LarpBootConfig {
     pub ascii_bg: [u8; MAX_ASCII_NAME_LEN],
     pub ascii_bg_len: usize,
     pub ascii_opacity: u8,
+    pub default_entry: [u8; MAX_ENTRY_TITLE_LEN],
+    pub default_entry_len: usize,
+    pub custom_entries: [CustomEntry; MAX_CUSTOM_ENTRIES],
+    pub custom_entries_len: usize,
 }
 
 impl Default for LarpBootConfig {
@@ -330,6 +409,10 @@ impl LarpBootConfig {
             ascii_bg: [0; MAX_ASCII_NAME_LEN],
             ascii_bg_len: 0,
             ascii_opacity: 40,
+            default_entry: [0; MAX_ENTRY_TITLE_LEN],
+            default_entry_len: 0,
+            custom_entries: [CustomEntry::empty(); MAX_CUSTOM_ENTRIES],
+            custom_entries_len: 0,
         };
         cfg.set_ascii_bg("ascii.txt");
         cfg.apply_preset_colors(preset);
@@ -434,6 +517,33 @@ impl LarpBootConfig {
         self.ascii_bg_len = len;
     }
 
+    pub fn default_entry_str(&self) -> &str {
+        let len = self.default_entry_len.min(MAX_ENTRY_TITLE_LEN);
+        core::str::from_utf8(&self.default_entry[..len]).unwrap_or("")
+    }
+
+    pub fn set_default_entry(&mut self, name: &str) {
+        let bytes = name.trim().as_bytes();
+        let len = bytes.len().min(MAX_ENTRY_TITLE_LEN);
+        self.default_entry = [0; MAX_ENTRY_TITLE_LEN];
+        self.default_entry[..len].copy_from_slice(&bytes[..len]);
+        self.default_entry_len = len;
+    }
+
+    pub fn custom_entries_slice(&self) -> &[CustomEntry] {
+        let len = self.custom_entries_len.min(MAX_CUSTOM_ENTRIES);
+        &self.custom_entries[..len]
+    }
+
+    pub fn push_custom_entry(&mut self, entry: CustomEntry) -> bool {
+        if !entry.is_valid() || self.custom_entries_len >= MAX_CUSTOM_ENTRIES {
+            return false;
+        }
+        self.custom_entries[self.custom_entries_len] = entry;
+        self.custom_entries_len += 1;
+        true
+    }
+
     /// Picks the Easter egg message for this boot based on mode and a seed (e.g., TSC / timer).
     pub fn pick_easter_egg(&self, seed: u64) -> Option<&str> {
         match self.easter_egg_mode {
@@ -461,9 +571,20 @@ impl LarpBootConfig {
     /// are silently skipped so a broken config can never prevent booting.
     pub fn parse(src: &str) -> Self {
         let mut cfg = Self::default();
+        let mut in_entry = false;
+        let mut pending = CustomEntry::empty();
+
         for raw_line in src.lines() {
             let line = raw_line.trim();
-            if line.is_empty() || line.starts_with('#') || line.starts_with('[') {
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            if line.starts_with('[') {
+                if in_entry {
+                    cfg.push_custom_entry(pending);
+                    pending = CustomEntry::empty();
+                }
+                in_entry = line == "[[entry]]";
                 continue;
             }
             let Some((k, v)) = line.split_once('=') else {
@@ -471,6 +592,14 @@ impl LarpBootConfig {
             };
             let key = k.trim();
             let val = v.trim();
+            if in_entry {
+                match key {
+                    "title" => pending.set_title(val.trim_matches('"')),
+                    "path" => pending.set_path(val.trim_matches('"')),
+                    _ => {}
+                }
+                continue;
+            }
             match key {
                 "preset" => {
                     if let Some(p) = ThemePreset::parse(val) {
@@ -571,8 +700,14 @@ impl LarpBootConfig {
                         cfg.ascii_opacity = n.min(100);
                     }
                 }
+                "default_entry" => {
+                    cfg.set_default_entry(val.trim_matches('"'));
+                }
                 _ => {}
             }
+        }
+        if in_entry {
+            cfg.push_custom_entry(pending);
         }
         cfg
     }
@@ -611,6 +746,13 @@ impl LarpBootConfig {
         let _ = writeln!(w, "wallpaper_dim = {}", self.wallpaper_dim);
         let _ = writeln!(w, "ascii_bg = \"{}\"", self.ascii_bg_str());
         let _ = writeln!(w, "ascii_opacity = {}", self.ascii_opacity);
+        let _ = writeln!(w, "default_entry = \"{}\"", self.default_entry_str());
+        for entry in self.custom_entries_slice() {
+            let _ = writeln!(w);
+            let _ = writeln!(w, "[[entry]]");
+            let _ = writeln!(w, "title = \"{}\"", entry.title_str());
+            let _ = writeln!(w, "path = \"{}\"", entry.path_str());
+        }
         w.pos
     }
 }
@@ -660,12 +802,47 @@ mod tests {
         cfg.wallpaper_dim = 45;
         cfg.set_ascii_bg("cyber-grid.txt");
         cfg.ascii_opacity = 65;
+        cfg.set_default_entry("Arch Linux");
+        assert!(cfg.push_custom_entry(CustomEntry::new("Arch Linux", "\\EFI\\arch\\grubx64.efi")));
+        assert!(cfg.push_custom_entry(CustomEntry::new(
+            "Windows 11",
+            "/EFI/Microsoft/Boot/bootmgfw.efi"
+        )));
 
-        let mut buf = [0u8; 2048];
+        let mut buf = [0u8; MAX_CONFIG_SERIALIZE_LEN];
         let len = cfg.serialize(&mut buf);
         let text = core::str::from_utf8(&buf[..len]).unwrap();
         let parsed = LarpBootConfig::parse(text);
         assert_eq!(cfg, parsed);
+        assert_eq!(
+            parsed.custom_entries_slice()[1].path_str(),
+            "\\EFI\\Microsoft\\Boot\\bootmgfw.efi"
+        );
+    }
+
+    #[test]
+    fn custom_entries_skip_incomplete_and_cap_limit() {
+        let src = r#"
+default_entry = "NixOS"
+
+[[entry]]
+title = "Missing Path"
+
+[[entry]]
+title = "NixOS"
+path = "/EFI/systemd/systemd-bootx64.efi"
+
+[[entry]]
+path = "/EFI/no-title.efi"
+"#;
+        let cfg = LarpBootConfig::parse(src);
+        assert_eq!(cfg.default_entry_str(), "NixOS");
+        assert_eq!(cfg.custom_entries_slice().len(), 1);
+        assert_eq!(cfg.custom_entries_slice()[0].title_str(), "NixOS");
+        assert_eq!(
+            cfg.custom_entries_slice()[0].path_str(),
+            "\\EFI\\systemd\\systemd-bootx64.efi"
+        );
     }
 
     #[test]
