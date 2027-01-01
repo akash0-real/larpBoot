@@ -40,10 +40,22 @@ struct CustomizerApp {
     config: LarpBootConfig,
     custom_egg_input: String,
     wallpaper_input: String,
+    ascii_bg_input: String,
+    ascii_preview_art: String,
     target_path: String,
     selected_idx: usize,
     preview_mode: PreviewMode,
     status: String,
+}
+
+fn load_preview_ascii_art() -> String {
+    if let Some(cfg_path) = default_user_config_path()
+        && let Some(dir) = cfg_path.parent()
+        && let Ok(art) = fs::read_to_string(dir.join("ascii.txt"))
+    {
+        return art;
+    }
+    fs::read_to_string("ascii/default.txt").unwrap_or_default()
 }
 
 fn default_user_config_path() -> Option<PathBuf> {
@@ -77,8 +89,11 @@ impl Default for CustomizerApp {
             "config.toml".to_string()
         };
 
+        let default_cfg = LarpBootConfig::default();
         let mut app = Self {
-            config: LarpBootConfig::default(),
+            ascii_bg_input: default_cfg.ascii_bg_str().to_string(),
+            ascii_preview_art: load_preview_ascii_art(),
+            config: default_cfg,
             custom_egg_input: String::new(),
             wallpaper_input: String::new(),
             target_path: default_path,
@@ -107,6 +122,7 @@ impl CustomizerApp {
                 self.config = LarpBootConfig::parse(&text);
                 self.custom_egg_input = self.config.custom_easter_egg_str().to_string();
                 self.wallpaper_input = self.config.wallpaper_str().to_string();
+                self.ascii_bg_input = self.config.ascii_bg_str().to_string();
                 self.status = format!("Loaded config from {}", self.target_path);
             }
             Err(err) => {
@@ -118,6 +134,7 @@ impl CustomizerApp {
     fn save_to_target(&mut self) {
         self.config.set_custom_easter_egg(&self.custom_egg_input);
         self.config.set_wallpaper(&self.wallpaper_input);
+        self.config.set_ascii_bg(&self.ascii_bg_input);
         let mut buf = [0u8; 2048];
         let len = self.config.serialize(&mut buf);
         let bytes = &buf[..len];
@@ -179,6 +196,7 @@ impl eframe::App for CustomizerApp {
                     self.config = LarpBootConfig::default();
                     self.custom_egg_input.clear();
                     self.wallpaper_input.clear();
+                    self.ascii_bg_input = self.config.ascii_bg_str().to_string();
                     self.status = "Reset to Larp Night defaults.".to_string();
                 }
             });
@@ -226,6 +244,17 @@ impl eframe::App for CustomizerApp {
                     let mut dim = self.config.wallpaper_dim as u32;
                     ui.add(egui::Slider::new(&mut dim, 0..=90).text("Wallpaper dim %"));
                     self.config.wallpaper_dim = dim as u8;
+
+                    ui.separator();
+                    ui.heading("ASCII Background");
+                    ui.add_space(4.0);
+                    ui.label("ASCII filename on ESP (blank disables):");
+                    if ui.text_edit_singleline(&mut self.ascii_bg_input).changed() {
+                        self.config.set_ascii_bg(&self.ascii_bg_input);
+                    }
+                    let mut ascii_op = self.config.ascii_opacity as u32;
+                    ui.add(egui::Slider::new(&mut ascii_op, 0..=100).text("ASCII opacity %"));
+                    self.config.ascii_opacity = ascii_op as u8;
 
                     ui.separator();
                     ui.heading("Buttons & Interaction");
@@ -340,6 +369,36 @@ impl CustomizerApp {
 
         painter.rect_filled(rect, CornerRadius::same(6), to_color32(cfg.bg));
 
+        let show_ascii = !self.ascii_preview_art.is_empty()
+            && !cfg.ascii_bg_str().is_empty()
+            && cfg.ascii_opacity > 0;
+        if show_ascii {
+            let lines: Vec<&str> = self.ascii_preview_art.lines().collect();
+            let row_count = lines.len().max(1);
+            let line_h = 10.0_f32;
+            let total_h = row_count as f32 * line_h;
+            let start_y = rect.center().y - total_h / 2.0;
+            let alpha = ((cfg.ascii_opacity.min(100) as u16 * 255) / 100) as u8;
+            let denom = row_count.saturating_sub(1).max(1);
+
+            for (idx, line) in lines.iter().enumerate() {
+                let y = start_y + idx as f32 * line_h;
+                if y < rect.top() || y > rect.bottom() - line_h {
+                    continue;
+                }
+                let grad_t = ((idx * 255) / denom) as u8;
+                let tint = blend_color(cfg.accent, cfg.muted, grad_t);
+                let col = blend_color32(cfg.bg, tint, alpha);
+                painter.text(
+                    Pos2::new(rect.center().x, y),
+                    egui::Align2::CENTER_TOP,
+                    *line,
+                    egui::FontId::monospace(8.5),
+                    col,
+                );
+            }
+        }
+
         let box_w = (rect.width() - 64.0).min(640.0);
         let box_h = (rect.height() - 88.0).min(430.0);
         let box_rect = Rect::from_center_size(rect.center(), Vec2::new(box_w, box_h));
@@ -352,7 +411,12 @@ impl CustomizerApp {
             to_color32(cfg.accent),
         );
 
-        painter.rect_filled(box_rect, CornerRadius::ZERO, to_color32(cfg.panel_bg));
+        let panel_fill = if show_ascii {
+            Color32::from_rgba_unmultiplied(cfg.panel_bg.r, cfg.panel_bg.g, cfg.panel_bg.b, 224)
+        } else {
+            to_color32(cfg.panel_bg)
+        };
+        painter.rect_filled(box_rect, CornerRadius::ZERO, panel_fill);
         if cfg.show_border {
             painter.rect_stroke(
                 box_rect,
@@ -585,14 +649,18 @@ fn to_color32(c: Color) -> Color32 {
     Color32::from_rgb(c.r, c.g, c.b)
 }
 
-fn blend_color32(a: Color, b: Color, alpha: u8) -> Color32 {
+fn blend_color(a: Color, b: Color, alpha: u8) -> Color {
     let inv = 255u16 - alpha as u16;
     let al = alpha as u16;
-    Color32::from_rgb(
+    Color::rgb(
         ((a.r as u16 * inv + b.r as u16 * al) / 255) as u8,
         ((a.g as u16 * inv + b.g as u16 * al) / 255) as u8,
         ((a.b as u16 * inv + b.b as u16 * al) / 255) as u8,
     )
+}
+
+fn blend_color32(a: Color, b: Color, alpha: u8) -> Color32 {
+    to_color32(blend_color(a, b, alpha))
 }
 
 fn move_idx(current: usize, len: usize, delta: isize, nav: NavBehavior) -> usize {

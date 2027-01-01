@@ -1,6 +1,7 @@
 use alloc::format;
+use alloc::string::String;
 use alloc::vec::Vec;
-use larpboot_common::{CONFIG_ESP_PATH, LarpBootConfig, WALLPAPER_ESP_PATH};
+use larpboot_common::{ASCII_BG_ESP_PATH, CONFIG_ESP_PATH, LarpBootConfig, WALLPAPER_ESP_PATH};
 use uefi::boot;
 use uefi::fs::{FileSystem, Path};
 
@@ -43,6 +44,24 @@ pub fn load_wallpaper_bytes(config: &LarpBootConfig) -> Option<Vec<u8>> {
         }
     }
     read_esp_file(WALLPAPER_ESP_PATH).ok()
+}
+
+/// Loads the configured ASCII background text from `\EFI\LarpBoot\<name>` (or `\EFI\LarpBoot\ascii.txt`).
+/// Returns `None` when `ascii_bg` is empty (explicitly disabled).
+pub fn load_ascii_bg(config: &LarpBootConfig) -> Option<String> {
+    let name = config.ascii_bg_str();
+    if name.is_empty() {
+        return None;
+    }
+    let path = if name.starts_with('\\') {
+        String::from(name)
+    } else {
+        format!("{}\\{}", CONFIG_DIR, name)
+    };
+    let bytes = read_esp_file(&path)
+        .or_else(|_| read_esp_file(ASCII_BG_ESP_PATH))
+        .ok()?;
+    String::from_utf8(bytes).ok()
 }
 
 /// Saves `config` back to `\EFI\LarpBoot\config.toml` on the EFI System Partition.

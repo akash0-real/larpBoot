@@ -24,8 +24,9 @@ const BG_SWATCHES: &[(&str, Color)] = &[
 ];
 
 const TIMEOUT_OPTIONS: &[u8] = &[0, 3, 5, 8, 15, 30];
+const ASCII_OPACITY_OPTIONS: &[u8] = &[0, 20, 40, 60, 80, 100];
 
-const FIELD_COUNT: usize = 9;
+const FIELD_COUNT: usize = 10;
 
 /// Opens the live in-bootloader customizer UI.
 /// Redraws strictly on keypress so navigation is instant and lag-free.
@@ -54,10 +55,22 @@ pub fn run_customizer(canvas: &mut Canvas, config: &mut LarpBootConfig) {
             }
             Key::Special(ScanCode::LEFT) => {
                 adjust_field(config, selected, false);
+                canvas.refresh_ascii_background(
+                    config.bg,
+                    config.accent,
+                    config.muted,
+                    config.ascii_opacity,
+                );
                 status_msg = "Unsaved changes - press S to save to \\EFI\\LarpBoot\\config.toml";
             }
             Key::Special(ScanCode::RIGHT) => {
                 adjust_field(config, selected, true);
+                canvas.refresh_ascii_background(
+                    config.bg,
+                    config.accent,
+                    config.muted,
+                    config.ascii_opacity,
+                );
                 status_msg = "Unsaved changes - press S to save to \\EFI\\LarpBoot\\config.toml";
             }
             Key::Special(ScanCode::ESCAPE) => break,
@@ -70,11 +83,23 @@ pub fn run_customizer(canvas: &mut Canvas, config: &mut LarpBootConfig) {
                     },
                     'r' | 'R' => {
                         *config = LarpBootConfig::default();
+                        canvas.refresh_ascii_background(
+                            config.bg,
+                            config.accent,
+                            config.muted,
+                            config.ascii_opacity,
+                        );
                         status_msg = "Reset to Larp Night defaults (press S to save)";
                     }
                     'q' | 'Q' => break,
                     '\r' | '\n' | ' ' => {
                         adjust_field(config, selected, true);
+                        canvas.refresh_ascii_background(
+                            config.bg,
+                            config.accent,
+                            config.muted,
+                            config.ascii_opacity,
+                        );
                         status_msg =
                             "Unsaved changes - press S to save to \\EFI\\LarpBoot\\config.toml";
                     }
@@ -155,6 +180,18 @@ fn adjust_field(config: &mut LarpBootConfig, field: usize, forward: bool) {
                 config.easter_egg_mode.prev()
             };
         }
+        9 => {
+            let idx = ASCII_OPACITY_OPTIONS
+                .iter()
+                .position(|&o| o == config.ascii_opacity)
+                .unwrap_or(2);
+            let next = if forward {
+                (idx + 1) % ASCII_OPACITY_OPTIONS.len()
+            } else {
+                (idx + ASCII_OPACITY_OPTIONS.len() - 1) % ASCII_OPACITY_OPTIONS.len()
+            };
+            config.ascii_opacity = ASCII_OPACITY_OPTIONS[next];
+        }
         _ => {}
     }
 }
@@ -173,7 +210,11 @@ fn render_customizer(
     let bx = margin;
     let by = margin;
 
-    canvas.fill_rect(bx, by, total_w, total_h, config.panel_bg);
+    if canvas.has_wallpaper() {
+        canvas.fill_rect_translucent(bx, by, total_w, total_h, config.panel_bg, 215);
+    } else {
+        canvas.fill_rect(bx, by, total_w, total_h, config.panel_bg);
+    }
     if config.show_border {
         canvas.draw_rect(bx, by, total_w, total_h, 2, config.border);
     }
@@ -209,6 +250,12 @@ fn render_customizer(
         format!("{}s", config.timeout_secs)
     };
 
+    let ascii_str = if config.ascii_opacity == 0 {
+        alloc::string::String::from("Off")
+    } else {
+        format!("{}%", config.ascii_opacity)
+    };
+
     let rows: [(&str, alloc::string::String); FIELD_COUNT] = [
         ("Theme Preset", format!("< {} >", config.preset.label())),
         ("Accent Color", format!("< {} >", accent_name)),
@@ -238,15 +285,16 @@ fn render_customizer(
             "Easter Eggs",
             format!("< {} >", config.easter_egg_mode.label()),
         ),
+        ("ASCII Opacity", format!("< {} >", ascii_str)),
     ];
 
     let row_x = bx + 28;
     let row_w = total_w.saturating_sub(56);
-    let row_h = 34;
-    let start_y = by + 68;
+    let row_h = 30;
+    let start_y = by + 64;
 
     for (idx, (label, val)) in rows.iter().enumerate() {
-        let ry = start_y + idx * (row_h + 6);
+        let ry = start_y + idx * (row_h + 5);
         let is_sel = idx == selected;
         if is_sel {
             canvas.draw_selection(
@@ -276,12 +324,12 @@ fn render_customizer(
             config.accent
         };
 
-        canvas.draw_text(row_x + 14, ry + 9, label, 2, text_color);
+        canvas.draw_text(row_x + 14, ry + 7, label, 2, text_color);
         let val_x = row_x + row_w.saturating_sub(val.len() * 16 + 18);
-        canvas.draw_text(val_x, ry + 9, val, 2, val_color);
+        canvas.draw_text(val_x, ry + 7, val, 2, val_color);
     }
 
-    let swatch_y = start_y + FIELD_COUNT * (row_h + 6) + 12;
+    let swatch_y = start_y + FIELD_COUNT * (row_h + 5) + 10;
     if swatch_y + 44 < by + total_h - 36 {
         canvas.draw_text(row_x, swatch_y, "Live Swatch:", 1, config.muted);
         canvas.fill_rect(row_x + 110, swatch_y - 2, 24, 14, config.bg);
@@ -290,10 +338,12 @@ fn render_customizer(
         canvas.draw_rect(row_x + 144, swatch_y - 2, 24, 14, 1, config.border);
         canvas.fill_rect(row_x + 178, swatch_y - 2, 24, 14, config.accent);
         canvas.fill_rect(row_x + 212, swatch_y - 2, 24, 14, config.fg);
-        let wp_status = if canvas.has_wallpaper() {
-            "Wallpaper: Active"
+        let wp_status = if canvas.has_bmp_wallpaper() {
+            "BG: BMP Wallpaper"
+        } else if canvas.has_ascii_bg() {
+            "BG: ASCII Art"
         } else {
-            "Wallpaper: None (~/.config/larpos/wallpaper.bmp)"
+            "BG: Solid (~/.config/larpos/ascii.txt)"
         };
         canvas.draw_text(row_x + 256, swatch_y, wp_status, 1, config.muted);
     }

@@ -16,6 +16,7 @@ fn main() {
     let mut output_path: Option<PathBuf> = None;
     let mut config_path: Option<PathBuf> = None;
     let mut wallpaper_path: Option<PathBuf> = None;
+    let mut ascii_path: Option<PathBuf> = None;
 
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -25,6 +26,7 @@ fn main() {
             "--output" => output_path = args.next().map(PathBuf::from),
             "--config" => config_path = args.next().map(PathBuf::from),
             "--wallpaper" => wallpaper_path = args.next().map(PathBuf::from),
+            "--ascii" => ascii_path = args.next().map(PathBuf::from),
             other => {
                 eprintln!("Unknown argument: {other}");
                 print_usage();
@@ -58,6 +60,10 @@ fn main() {
 
     let wallpaper_bytes = wallpaper_path.as_ref().map(|wp| {
         fs::read(wp).unwrap_or_else(|e| panic!("failed to read wallpaper {}: {e}", wp.display()))
+    });
+
+    let ascii_bytes = ascii_path.as_ref().map(|ap| {
+        fs::read(ap).unwrap_or_else(|e| panic!("failed to read ascii art {}: {e}", ap.display()))
     });
 
     let part_size = (PART_SECTORS as usize) * (SECTOR_SIZE as usize);
@@ -110,6 +116,14 @@ fn main() {
             wp_file.write_all(&wp_bytes).expect("write wallpaper.bmp");
             wp_file.flush().expect("flush wallpaper.bmp");
         }
+
+        if let Some(art_bytes) = ascii_bytes {
+            let mut art_file = larpboot_dir
+                .create_file("ascii.txt")
+                .expect("create ascii.txt");
+            art_file.write_all(&art_bytes).expect("write ascii.txt");
+            art_file.flush().expect("flush ascii.txt");
+        }
     }
 
     if let Some(parent) = output.parent()
@@ -151,6 +165,6 @@ fn main() {
 
 fn print_usage() {
     eprintln!(
-        "Usage: builder --bootloader <path.efi> --kernel <kernel.elf> [--config <config.toml>] [--wallpaper <wallpaper.bmp>] [--output <image.img>]"
+        "Usage: builder --bootloader <path.efi> --kernel <kernel.elf> [--config <config.toml>] [--wallpaper <wallpaper.bmp>] [--ascii <ascii.txt>] [--output <image.img>]"
     );
 }

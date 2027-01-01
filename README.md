@@ -12,6 +12,7 @@ LarpBoot keeps the familiar GRUB layout (larpOS, Linux, Windows Boot Manager, Me
 - `builder/` — Pure-Rust MBR + FAT32 UEFI disk image generator (`target/larpos-uefi.img`).
 - `customizer/` — Native desktop companion app (`larpboot-customizer`, built with `eframe`/`egui`) with a live interactive boot menu preview and direct read/write support for `~/.config/larpos/config.toml`, `/boot/efi/EFI/LarpBoot/config.toml`, and FAT32 `.img` disk images.
 - `themes/` — Drop-in developer and community themes (`larp-night`, `catppuccin-mocha`, `gruvbox-dark`, `tokyo-night`, `nord`, `cyber-neon`, `classic-grub`, `solar-amber`).
+- `ascii/` — Drop-in 7-bit ASCII art backgrounds (`default.txt`, `cyber-grid.txt`) rendered with theme-matched gradients behind the boot menu.
 
 ## Arch-Style `~/.config/larpos/` Ricing
 
@@ -23,9 +24,10 @@ Just like Hyprland or Waybar dotfiles on Arch, create your personal config folde
 
 That creates `~/.config/larpos/config.toml`. Drop any 24-bit or 32-bit uncompressed `.bmp` image at `~/.config/larpos/wallpaper.bmp` (you can convert any PNG/JPG with `magick wall.png -type TrueColor ~/.config/larpos/wallpaper.bmp` or `ffmpeg -i wall.png ~/.config/larpos/wallpaper.bmp`).
 
-`./run.sh` automatically picks up `~/.config/larpos/config.toml` and `~/.config/larpos/wallpaper.bmp` every time you run it. You can also override per run on the CLI:
+`./run.sh` automatically picks up `~/.config/larpos/config.toml`, `~/.config/larpos/ascii.txt` (falling back to `ascii/default.txt`), and `~/.config/larpos/wallpaper.bmp` every time you run it. You can also override per run on the CLI:
 
 ```bash
+./run.sh --theme themes/catppuccin-mocha.toml --ascii ascii/cyber-grid.txt
 ./run.sh --theme themes/catppuccin-mocha.toml --wallpaper ~/Pictures/wall.bmp
 ```
 
@@ -138,4 +140,6 @@ easter_egg_index = 0
 custom_easter_egg = "Loading the greatness..."
 wallpaper = "wallpaper.bmp"    # 24-bit/32-bit uncompressed BMP in /EFI/LarpBoot/
 wallpaper_dim = 35             # 0-90% dark overlay so text stays readable
+ascii_bg = "ascii.txt"         # 7-bit ASCII art file in /EFI/LarpBoot/ ("" disables)
+ascii_opacity = 40             # 0-100% theme-tinted ASCII visibility
 ```

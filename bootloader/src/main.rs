@@ -17,7 +17,7 @@ use uefi::proto::console::gop::GraphicsOutput;
 use uefi::proto::console::text::{Input, Key, ScanCode};
 use uefi::{Status, entry};
 
-use crate::config_io::{load_config, load_wallpaper_bytes};
+use crate::config_io::{load_ascii_bg, load_config, load_wallpaper_bytes};
 use crate::customizer_ui::run_customizer;
 use crate::elf_loader::boot_larp_os;
 use crate::entries::{
@@ -50,6 +50,16 @@ fn main() -> Status {
 
     if let Some(bmp) = load_wallpaper_bytes(&config) {
         canvas.load_wallpaper_bmp(&bmp, config.wallpaper_dim);
+    }
+    if !canvas.has_bmp_wallpaper() {
+        let ascii = load_ascii_bg(&config);
+        canvas.set_ascii_art(
+            ascii,
+            config.bg,
+            config.accent,
+            config.muted,
+            config.ascii_opacity,
+        );
     }
 
     let input_handle = match boot::get_handle_for_protocol::<Input>() {
@@ -217,7 +227,11 @@ fn render_menu(
         );
     }
 
-    canvas.fill_rect(bx, by, box_w, box_h, config.panel_bg);
+    if canvas.has_wallpaper() {
+        canvas.fill_rect_translucent(bx, by, box_w, box_h, config.panel_bg, 205);
+    } else {
+        canvas.fill_rect(bx, by, box_w, box_h, config.panel_bg);
+    }
     if config.show_border {
         canvas.draw_rect(bx, by, box_w, box_h, 2, config.border);
     }
